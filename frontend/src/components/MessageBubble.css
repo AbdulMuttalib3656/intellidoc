@@ -1,0 +1,120 @@
+.message-row {
+  display: flex;
+  gap: 12px;
+  padding: 4px 0;
+  max-width: 720px;
+  margin: 0 auto;
+}
+
+.message-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 2px;
+}
+
+.message-row.user .message-avatar {
+  background: var(--bg-sunken);
+  color: var(--text-secondary);
+}
+
+.message-row.assistant .message-avatar {
+  background: var(--accent);
+  color: white;
+}
+
+.message-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.message-bubble {
+  font-size: 14.5px;
+  line-height: 1.6;
+  color: var(--text-primary);
+}
+
+.message-row.user .message-bubble {
+  background: var(--bg-sunken);
+  border-radius: var(--radius-md);
+  padding: 10px 14px;
+  display: inline-block;
+}
+
+.message-text {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.message-text.markdown p {
+  margin: 0 0 10px;
+}
+.message-text.markdown p:last-child {
+  margin-bottom: 0;
+}
+.message-text.markdown ul,
+.message-text.markdown ol {
+  margin: 0 0 10px;
+  padding-left: 22px;
+}
+.message-text.markdown strong {
+  font-weight: 600;
+}
+.message-text.markdown code {
+  background: var(--bg-sunken);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 13px;
+}
+
+.message-sources {
+  margin-top: 10px;
+}
+
+.message-sources-label {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-tertiary);
+  display: block;
+  margin-bottom: 6px;
+}
+
+.message-sources-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.source-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--bg-sunken);
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  padding: 4px 10px 4px 8px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  cursor: default;
+  max-width: 280px;
+}
+
+.source-chip-filename {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 140px;
+}
+
+.source-chip-location {
+  font-size: 11px;
+  color: var(--accent);
+  flex-shrink: 0;
+}
