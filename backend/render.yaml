@@ -1,55 +1,38 @@
+# Render blueprint for the API + Postgres. The frontend goes on Vercel
+# (see docs/DEPLOYMENT_GUIDE.md).
 services:
   - type: web
-    name: edia-backend
-    runtime: python
-    plan: free
+    name: intellidoc-api
+    runtime: docker
+    rootDir: backend
+    plan: starter # the free plan has no persistent disk; uploads and vectors would vanish on redeploy
     region: oregon
-    buildCommand: "pip install -r requirements.txt && alembic upgrade head"
-    startCommand: "uvicorn app.main:app --host 0.0.0.0 --port $PORT"
     healthCheckPath: /api/health
     envVars:
       - key: ENVIRONMENT
         value: production
-      - key: DEBUG
-        value: "false"
       - key: SECRET_KEY
         generateValue: true
       - key: DATABASE_URL
         fromDatabase:
-          name: edia-postgres
+          name: intellidoc-db
           property: connectionString
       - key: CORS_ORIGINS
-        sync: false  # set to your Vercel URL after first deploy, e.g. https://your-app.vercel.app
+        sync: false # e.g. https://intellidoc.vercel.app
       - key: GEMINI_API_KEY
-        sync: false  # set manually in Render dashboard — get a free key at aistudio.google.com
-      - key: GEMINI_MODEL
-        value: gemini-2.5-flash
-      - key: GEMINI_EMBEDDING_MODEL
-        value: models/text-embedding-004
-      - key: EMBEDDING_PROVIDER
-        value: local
-      - key: LOCAL_EMBEDDING_MODEL
-        value: all-MiniLM-L6-v2
+        sync: false # optional
+      - key: TRUST_PROXY_HEADERS
+        value: "true"
       - key: UPLOAD_DIR
         value: /var/data/uploads
       - key: CHROMA_PERSIST_DIR
-        value: /var/data/chroma_store
-      - key: MAX_UPLOAD_SIZE_MB
-        value: "25"
-      - key: ALLOWED_EXTENSIONS
-        value: pdf,xlsx,xls,csv
-      - key: RATE_LIMIT_PER_MINUTE
-        value: "60"
-      - key: LOGIN_RATE_LIMIT_PER_MINUTE
-        value: "10"
-      - key: LOG_LEVEL
-        value: INFO
+        value: /var/data/chroma
     disk:
-      name: edia-storage
+      name: intellidoc-data
       mountPath: /var/data
       sizeGB: 1
 
 databases:
-  - name: edia-postgres
+  - name: intellidoc-db
     plan: free
     region: oregon

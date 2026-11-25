@@ -9,9 +9,9 @@ from sqlalchemy import engine_from_config, pool
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
+import app.models  # noqa: E402,F401  (ensures all models are registered)
 from app.core.config import settings  # noqa: E402
 from app.db.session import Base  # noqa: E402
-import app.models  # noqa: E402,F401  (ensures all models are registered)
 
 config = context.config
 config.set_main_option("sqlalchemy.url", settings.DATABASE_URL)

@@ -34,11 +34,11 @@ os.environ["GEMINI_API_KEY"] = os.environ.get("EVAL_GEMINI_API_KEY", "")
 os.environ.setdefault("ENVIRONMENT", "test")
 os.environ.setdefault("SECRET_KEY", "eval-only-secret-key-not-used-for-anything-real")
 
+from alembic import command  # noqa: E402
+from alembic.config import Config  # noqa: E402
 from sqlalchemy import String, func  # noqa: E402
 
 import app.models  # noqa: E402,F401
-from alembic import command  # noqa: E402
-from alembic.config import Config  # noqa: E402
 from app.core.security import hash_password  # noqa: E402
 from app.db.session import SessionLocal  # noqa: E402
 from app.models.document import Document, DocumentChunk  # noqa: E402

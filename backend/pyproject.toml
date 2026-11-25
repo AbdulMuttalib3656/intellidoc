@@ -9,3 +9,4 @@ ignore = ["B008"]  # FastAPI's Depends() in defaults is the intended pattern
 
 [tool.ruff.lint.isort]
 known-first-party = ["app", "eval", "tests"]
+known-third-party = ["alembic"]

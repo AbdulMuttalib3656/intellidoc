@@ -1,0 +1,11 @@
+.venv
+venv
+__pycache__
+*.pyc
+.env
+uploads/*
+chroma_store
+logs
+.pytest_cache
+.ruff_cache
+eval/results*.json
