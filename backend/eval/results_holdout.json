@@ -1,0 +1,343 @@
+{
+  "ingestion": {
+    "employees.csv": {
+      "chunks": 2000,
+      "seconds": 52.55,
+      "chunks_per_sec": 38.1
+    },
+    "handbook.pdf": {
+      "chunks": 12,
+      "seconds": 0.68,
+      "chunks_per_sec": 17.6
+    }
+  },
+  "holdout": true,
+  "dataset": {
+    "rows": 2000,
+    "policy_pages": 12,
+    "queries": 204
+  },
+  "systems": {
+    "v1_original": {
+      "overall": {
+        "n": 184,
+        "recall@1": 0.4891,
+        "recall@5": 0.5272,
+        "mrr": 0.5058,
+        "wrongly_rejected": 0.0
+      },
+      "by_category": {
+        "id_lookup": {
+          "n": 50,
+          "recall@1": 0.0,
+          "recall@5": 0.0,
+          "mrr": 0.0,
+          "wrongly_rejected": 0.0
+        },
+        "name_lookup": {
+          "n": 50,
+          "recall@1": 0.92,
+          "recall@5": 0.98,
+          "mrr": 0.95,
+          "wrongly_rejected": 0.0
+        },
+        "reverse_lookup": {
+          "n": 30,
+          "recall@1": 0.4333,
+          "recall@5": 0.4333,
+          "mrr": 0.4333,
+          "wrongly_rejected": 0.0
+        },
+        "typo_name": {
+          "n": 30,
+          "recall@1": 0.2333,
+          "recall@5": 0.3667,
+          "mrr": 0.2854,
+          "wrongly_rejected": 0.0
+        },
+        "policy": {
+          "n": 24,
+          "recall@1": 1.0,
+          "recall@5": 1.0,
+          "mrr": 1.0,
+          "wrongly_rejected": 0.0
+        },
+        "unanswerable": {
+          "n": 20,
+          "correctly_rejected": 0.0
+        }
+      },
+      "latency_ms": {
+        "p50": 80.0,
+        "p95": 125.0,
+        "mean": 90.5
+      }
+    },
+    "vector_only": {
+      "overall": {
+        "n": 184,
+        "recall@1": 0.4891,
+        "recall@5": 0.5272,
+        "mrr": 0.5058,
+        "wrongly_rejected": 0.0
+      },
+      "by_category": {
+        "id_lookup": {
+          "n": 50,
+          "recall@1": 0.0,
+          "recall@5": 0.0,
+          "mrr": 0.0,
+          "wrongly_rejected": 0.0
+        },
+        "name_lookup": {
+          "n": 50,
+          "recall@1": 0.92,
+          "recall@5": 0.98,
+          "mrr": 0.95,
+          "wrongly_rejected": 0.0
+        },
+        "reverse_lookup": {
+          "n": 30,
+          "recall@1": 0.4333,
+          "recall@5": 0.4333,
+          "mrr": 0.4333,
+          "wrongly_rejected": 0.0
+        },
+        "typo_name": {
+          "n": 30,
+          "recall@1": 0.2333,
+          "recall@5": 0.3667,
+          "mrr": 0.2854,
+          "wrongly_rejected": 0.0
+        },
+        "policy": {
+          "n": 24,
+          "recall@1": 1.0,
+          "recall@5": 1.0,
+          "mrr": 1.0,
+          "wrongly_rejected": 0.0
+        },
+        "unanswerable": {
+          "n": 20,
+          "correctly_rejected": 0.0
+        }
+      },
+      "latency_ms": {
+        "p50": 39.7,
+        "p95": 96.3,
+        "mean": 51.0
+      }
+    },
+    "hybrid": {
+      "overall": {
+        "n": 184,
+        "recall@1": 0.9891,
+        "recall@5": 0.9946,
+        "mrr": 0.9918,
+        "wrongly_rejected": 0.0
+      },
+      "by_category": {
+        "id_lookup": {
+          "n": 50,
+          "recall@1": 1.0,
+          "recall@5": 1.0,
+          "mrr": 1.0,
+          "wrongly_rejected": 0.0
+        },
+        "name_lookup": {
+          "n": 50,
+          "recall@1": 1.0,
+          "recall@5": 1.0,
+          "mrr": 1.0,
+          "wrongly_rejected": 0.0
+        },
+        "reverse_lookup": {
+          "n": 30,
+          "recall@1": 1.0,
+          "recall@5": 1.0,
+          "mrr": 1.0,
+          "wrongly_rejected": 0.0
+        },
+        "typo_name": {
+          "n": 30,
+          "recall@1": 0.9333,
+          "recall@5": 0.9667,
+          "mrr": 0.95,
+          "wrongly_rejected": 0.0
+        },
+        "policy": {
+          "n": 24,
+          "recall@1": 1.0,
+          "recall@5": 1.0,
+          "mrr": 1.0,
+          "wrongly_rejected": 0.0
+        },
+        "unanswerable": {
+          "n": 20,
+          "correctly_rejected": 1.0
+        }
+      },
+      "latency_ms": {
+        "p50": 123.9,
+        "p95": 332.2,
+        "mean": 161.3
+      }
+    }
+  },
+  "table_engine": {
+    "planner": "heuristic",
+    "n": 21,
+    "exact_accuracy": 0.7143,
+    "latency_ms": {
+      "p50": 180.9,
+      "p95": 207.6
+    },
+    "details": [
+      {
+        "q": "How big is the Marketing team?",
+        "expected": 255,
+        "got": null,
+        "ok": false
+      },
+      {
+        "q": "Typical (median) pay in Marketing",
+        "expected": 78400.0,
+        "got": 78400.0,
+        "ok": true
+      },
+      {
+        "q": "Maximum salary among Marketing employees",
+        "expected": 115100.0,
+        "got": 115100.0,
+        "ok": true
+      },
+      {
+        "q": "How big is the Operations team?",
+        "expected": 263,
+        "got": null,
+        "ok": false
+      },
+      {
+        "q": "Typical (median) pay in Operations",
+        "expected": 73700.0,
+        "got": 73700.0,
+        "ok": true
+      },
+      {
+        "q": "Maximum salary among Operations employees",
+        "expected": 103800.0,
+        "got": 103800.0,
+        "ok": true
+      },
+      {
+        "q": "How big is the Legal team?",
+        "expected": 253,
+        "got": null,
+        "ok": false
+      },
+      {
+        "q": "Typical (median) pay in Legal",
+        "expected": 108200.0,
+        "got": 108200.0,
+        "ok": true
+      },
+      {
+        "q": "Maximum salary among Legal employees",
+        "expected": 152000.0,
+        "got": 152000.0,
+        "ok": true
+      },
+      {
+        "q": "Headcount in Pune?",
+        "expected": 221,
+        "got": null,
+        "ok": false
+      },
+      {
+        "q": "Sum of salaries for people in Pune",
+        "expected": 19758600.0,
+        "got": 19758600.0,
+        "ok": true
+      },
+      {
+        "q": "Headcount in Jaipur?",
+        "expected": 199,
+        "got": null,
+        "ok": false
+      },
+      {
+        "q": "Sum of salaries for people in Jaipur",
+        "expected": 17212000.0,
+        "got": 17212000.0,
+        "ok": true
+      },
+      {
+        "q": "Headcount in Delhi?",
+        "expected": 195,
+        "got": null,
+        "ok": false
+      },
+      {
+        "q": "Sum of salaries for people in Delhi",
+        "expected": 17194900.0,
+        "got": 17194900.0,
+        "ok": true
+      },
+      {
+        "q": "How many Finance employees work in Chennai?",
+        "expected": 33,
+        "got": 33,
+        "ok": true
+      },
+      {
+        "q": "How many employees make under 45000?",
+        "expected": 53,
+        "got": 53,
+        "ok": true
+      },
+      {
+        "q": "What's the average pay in Bengaluru?",
+        "expected": 89789.27,
+        "got": 89789.26829268293,
+        "ok": true
+      },
+      {
+        "q": "Which city has the most employees?",
+        "expected": "Mumbai",
+        "got": "Mumbai",
+        "ok": true
+      },
+      {
+        "q": "Number of distinct departments",
+        "expected": 8,
+        "got": 8,
+        "ok": true
+      },
+      {
+        "q": "Average salary by city",
+        "expected": "Bengaluru",
+        "got": "Bengaluru",
+        "ok": true
+      }
+    ]
+  },
+  "chunks_in_db": 2012,
+  "hybrid_misses": [
+    {
+      "category": "typo_name",
+      "q": "Tell me about Daniel Roa",
+      "hybrid_rank": null,
+      "gold_semantic_rank": null,
+      "gold_similarity": null,
+      "top_semantic_similarity": 0.361
+    },
+    {
+      "category": "typo_name",
+      "q": "Tell me about Lucas Snigh",
+      "hybrid_rank": 2,
+      "gold_semantic_rank": null,
+      "gold_similarity": null,
+      "top_semantic_similarity": 0.438
+    }
+  ]
+}

@@ -1,0 +1,589 @@
+{
+  "ingestion": {
+    "employees.csv": {
+      "chunks": 2000,
+      "seconds": 52.55,
+      "chunks_per_sec": 38.1
+    },
+    "handbook.pdf": {
+      "chunks": 12,
+      "seconds": 0.68,
+      "chunks_per_sec": 17.6
+    }
+  },
+  "holdout": false,
+  "dataset": {
+    "rows": 2000,
+    "policy_pages": 12,
+    "queries": 366
+  },
+  "systems": {
+    "v1_original": {
+      "overall": {
+        "n": 336,
+        "recall@1": 0.5268,
+        "recall@5": 0.5804,
+        "mrr": 0.5503,
+        "wrongly_rejected": 0.0
+      },
+      "by_category": {
+        "id_lookup": {
+          "n": 100,
+          "recall@1": 0.24,
+          "recall@5": 0.24,
+          "mrr": 0.24,
+          "wrongly_rejected": 0.0
+        },
+        "name_lookup": {
+          "n": 100,
+          "recall@1": 0.9,
+          "recall@5": 0.97,
+          "mrr": 0.9317,
+          "wrongly_rejected": 0.0
+        },
+        "reverse_lookup": {
+          "n": 50,
+          "recall@1": 0.44,
+          "recall@5": 0.46,
+          "mrr": 0.445,
+          "wrongly_rejected": 0.0
+        },
+        "typo_name": {
+          "n": 50,
+          "recall@1": 0.14,
+          "recall@5": 0.3,
+          "mrr": 0.2097,
+          "wrongly_rejected": 0.0
+        },
+        "policy": {
+          "n": 36,
+          "recall@1": 0.9444,
+          "recall@5": 1.0,
+          "mrr": 0.9722,
+          "wrongly_rejected": 0.0
+        },
+        "unanswerable": {
+          "n": 30,
+          "correctly_rejected": 0.0
+        }
+      },
+      "latency_ms": {
+        "p50": 64.9,
+        "p95": 161.9,
+        "mean": 81.8
+      }
+    },
+    "vector_only": {
+      "overall": {
+        "n": 336,
+        "recall@1": 0.4554,
+        "recall@5": 0.5089,
+        "mrr": 0.4789,
+        "wrongly_rejected": 0.0
+      },
+      "by_category": {
+        "id_lookup": {
+          "n": 100,
+          "recall@1": 0.0,
+          "recall@5": 0.0,
+          "mrr": 0.0,
+          "wrongly_rejected": 0.0
+        },
+        "name_lookup": {
+          "n": 100,
+          "recall@1": 0.9,
+          "recall@5": 0.97,
+          "mrr": 0.9317,
+          "wrongly_rejected": 0.0
+        },
+        "reverse_lookup": {
+          "n": 50,
+          "recall@1": 0.44,
+          "recall@5": 0.46,
+          "mrr": 0.445,
+          "wrongly_rejected": 0.0
+        },
+        "typo_name": {
+          "n": 50,
+          "recall@1": 0.14,
+          "recall@5": 0.3,
+          "mrr": 0.2097,
+          "wrongly_rejected": 0.0
+        },
+        "policy": {
+          "n": 36,
+          "recall@1": 0.9444,
+          "recall@5": 1.0,
+          "mrr": 0.9722,
+          "wrongly_rejected": 0.0
+        },
+        "unanswerable": {
+          "n": 30,
+          "correctly_rejected": 0.0
+        }
+      },
+      "latency_ms": {
+        "p50": 33.8,
+        "p95": 88.6,
+        "mean": 46.0
+      }
+    },
+    "hybrid": {
+      "overall": {
+        "n": 336,
+        "recall@1": 0.9762,
+        "recall@5": 0.9881,
+        "mrr": 0.983,
+        "wrongly_rejected": 0.006
+      },
+      "by_category": {
+        "id_lookup": {
+          "n": 100,
+          "recall@1": 1.0,
+          "recall@5": 1.0,
+          "mrr": 1.0,
+          "wrongly_rejected": 0.0
+        },
+        "name_lookup": {
+          "n": 100,
+          "recall@1": 1.0,
+          "recall@5": 1.0,
+          "mrr": 1.0,
+          "wrongly_rejected": 0.0
+        },
+        "reverse_lookup": {
+          "n": 50,
+          "recall@1": 1.0,
+          "recall@5": 1.0,
+          "mrr": 1.0,
+          "wrongly_rejected": 0.0
+        },
+        "typo_name": {
+          "n": 50,
+          "recall@1": 0.9,
+          "recall@5": 0.96,
+          "mrr": 0.9358,
+          "wrongly_rejected": 0.0
+        },
+        "policy": {
+          "n": 36,
+          "recall@1": 0.9167,
+          "recall@5": 0.9444,
+          "mrr": 0.9306,
+          "wrongly_rejected": 0.0556
+        },
+        "unanswerable": {
+          "n": 30,
+          "correctly_rejected": 1.0
+        }
+      },
+      "latency_ms": {
+        "p50": 107.8,
+        "p95": 331.6,
+        "mean": 150.6
+      }
+    }
+  },
+  "table_engine": {
+    "planner": "heuristic",
+    "n": 54,
+    "exact_accuracy": 1.0,
+    "latency_ms": {
+      "p50": 111.2,
+      "p95": 132.6
+    },
+    "details": [
+      {
+        "q": "How many employees are in Legal?",
+        "expected": 253,
+        "got": 253,
+        "ok": true
+      },
+      {
+        "q": "What is the average salary in Legal?",
+        "expected": 109776.28,
+        "got": 109776.28458498024,
+        "ok": true
+      },
+      {
+        "q": "What is the highest salary in the Legal department?",
+        "expected": 152000.0,
+        "got": 152000.0,
+        "ok": true
+      },
+      {
+        "q": "How many employees are in HR?",
+        "expected": 245,
+        "got": 245,
+        "ok": true
+      },
+      {
+        "q": "What is the average salary in HR?",
+        "expected": 68336.73,
+        "got": 68336.73469387754,
+        "ok": true
+      },
+      {
+        "q": "What is the highest salary in the HR department?",
+        "expected": 95900.0,
+        "got": 95900.0,
+        "ok": true
+      },
+      {
+        "q": "How many employees are in Marketing?",
+        "expected": 255,
+        "got": 255,
+        "ok": true
+      },
+      {
+        "q": "What is the average salary in Marketing?",
+        "expected": 79982.35,
+        "got": 79982.35294117648,
+        "ok": true
+      },
+      {
+        "q": "What is the highest salary in the Marketing department?",
+        "expected": 115100.0,
+        "got": 115100.0,
+        "ok": true
+      },
+      {
+        "q": "How many employees are in Operations?",
+        "expected": 263,
+        "got": 263,
+        "ok": true
+      },
+      {
+        "q": "What is the average salary in Operations?",
+        "expected": 73805.7,
+        "got": 73805.70342205324,
+        "ok": true
+      },
+      {
+        "q": "What is the highest salary in the Operations department?",
+        "expected": 103800.0,
+        "got": 103800.0,
+        "ok": true
+      },
+      {
+        "q": "How many employees are in Sales?",
+        "expected": 236,
+        "got": 236,
+        "ok": true
+      },
+      {
+        "q": "What is the average salary in Sales?",
+        "expected": 79211.44,
+        "got": 79211.44067796611,
+        "ok": true
+      },
+      {
+        "q": "What is the highest salary in the Sales department?",
+        "expected": 111700.0,
+        "got": 111700.0,
+        "ok": true
+      },
+      {
+        "q": "How many people work in Pune?",
+        "expected": 221,
+        "got": 221,
+        "ok": true
+      },
+      {
+        "q": "Total salary for employees in Pune",
+        "expected": 19758600.0,
+        "got": 19758600.0,
+        "ok": true
+      },
+      {
+        "q": "How many people work in Bengaluru?",
+        "expected": 205,
+        "got": 205,
+        "ok": true
+      },
+      {
+        "q": "Total salary for employees in Bengaluru",
+        "expected": 18406800.0,
+        "got": 18406800.0,
+        "ok": true
+      },
+      {
+        "q": "How many people work in Delhi?",
+        "expected": 195,
+        "got": 195,
+        "ok": true
+      },
+      {
+        "q": "Total salary for employees in Delhi",
+        "expected": 17194900.0,
+        "got": 17194900.0,
+        "ok": true
+      },
+      {
+        "q": "How many people work in Chennai?",
+        "expected": 198,
+        "got": 198,
+        "ok": true
+      },
+      {
+        "q": "Total salary for employees in Chennai",
+        "expected": 16294200.0,
+        "got": 16294200.0,
+        "ok": true
+      },
+      {
+        "q": "How many Legal employees are based in Kochi?",
+        "expected": 22,
+        "got": 22,
+        "ok": true
+      },
+      {
+        "q": "How many Sales employees are based in Delhi?",
+        "expected": 19,
+        "got": 19,
+        "ok": true
+      },
+      {
+        "q": "How many Engineering employees are based in Kolkata?",
+        "expected": 17,
+        "got": 17,
+        "ok": true
+      },
+      {
+        "q": "How many employees earn more than 100000?",
+        "expected": 556,
+        "got": 556,
+        "ok": true
+      },
+      {
+        "q": "How many employees have a salary below 50000?",
+        "expected": 124,
+        "got": 124,
+        "ok": true
+      },
+      {
+        "q": "What is the median salary?",
+        "expected": 81700.0,
+        "got": 81700.0,
+        "ok": true
+      },
+      {
+        "q": "Which department has the most employees?",
+        "expected": "Operations",
+        "got": "Operations",
+        "ok": true
+      },
+      {
+        "q": "Which city has the fewest employees?",
+        "expected": "Kochi",
+        "got": "Kochi",
+        "ok": true
+      },
+      {
+        "q": "Average salary by department",
+        "expected": "Engineering",
+        "got": "Engineering",
+        "ok": true
+      },
+      {
+        "q": "Number of employees per city",
+        "expected": "Mumbai",
+        "got": "Mumbai",
+        "ok": true
+      },
+      {
+        "q": "How many distinct departments are there?",
+        "expected": 8,
+        "got": 8,
+        "ok": true
+      },
+      {
+        "q": "Count of staff in Engineering",
+        "expected": 243,
+        "got": 243,
+        "ok": true
+      },
+      {
+        "q": "Mean salary for the Engineering team",
+        "expected": 124490.12,
+        "got": 124490.12345679013,
+        "ok": true
+      },
+      {
+        "q": "Lowest salary in Engineering",
+        "expected": 78500.0,
+        "got": 78500.0,
+        "ok": true
+      },
+      {
+        "q": "Count of staff in Finance",
+        "expected": 251,
+        "got": 251,
+        "ok": true
+      },
+      {
+        "q": "Mean salary for the Finance team",
+        "expected": 97761.35,
+        "got": 97761.35458167331,
+        "ok": true
+      },
+      {
+        "q": "Lowest salary in Finance",
+        "expected": 60000.0,
+        "got": 60000.0,
+        "ok": true
+      },
+      {
+        "q": "Count of staff in Support",
+        "expected": 254,
+        "got": 254,
+        "ok": true
+      },
+      {
+        "q": "Mean salary for the Support team",
+        "expected": 58908.66,
+        "got": 58908.66141732284,
+        "ok": true
+      },
+      {
+        "q": "Lowest salary in Support",
+        "expected": 36500.0,
+        "got": 36500.0,
+        "ok": true
+      },
+      {
+        "q": "Number of employees located in Mumbai",
+        "expected": 233,
+        "got": 233,
+        "ok": true
+      },
+      {
+        "q": "What's the combined salary of the Mumbai office?",
+        "expected": 19728700.0,
+        "got": 19728700.0,
+        "ok": true
+      },
+      {
+        "q": "Number of employees located in Hyderabad",
+        "expected": 201,
+        "got": 201,
+        "ok": true
+      },
+      {
+        "q": "What's the combined salary of the Hyderabad office?",
+        "expected": 17220400.0,
+        "got": 17220400.0,
+        "ok": true
+      },
+      {
+        "q": "Number of employees located in Kolkata",
+        "expected": 184,
+        "got": 184,
+        "ok": true
+      },
+      {
+        "q": "What's the combined salary of the Kolkata office?",
+        "expected": 15797200.0,
+        "got": 15797200.0,
+        "ok": true
+      },
+      {
+        "q": "How many staff are paid at least 120000?",
+        "expected": 270,
+        "got": 270,
+        "ok": true
+      },
+      {
+        "q": "Average salary across the company",
+        "expected": 86384.1,
+        "got": 86384.1,
+        "ok": true
+      },
+      {
+        "q": "How many unique cities do employees work in?",
+        "expected": 10,
+        "got": 10,
+        "ok": true
+      },
+      {
+        "q": "Which department has the fewest employees?",
+        "expected": "Sales",
+        "got": "Sales",
+        "ok": true
+      },
+      {
+        "q": "Total salary per department",
+        "expected": "Engineering",
+        "got": "Engineering",
+        "ok": true
+      }
+    ]
+  },
+  "chunks_in_db": 2012,
+  "hybrid_misses": [
+    {
+      "category": "typo_name",
+      "q": "Show details of Tanvi Signh",
+      "hybrid_rank": 2,
+      "gold_semantic_rank": 18,
+      "gold_similarity": 0.394,
+      "top_semantic_similarity": 0.454
+    },
+    {
+      "category": "typo_name",
+      "q": "Show details of Grace Shha",
+      "hybrid_rank": 2,
+      "gold_semantic_rank": null,
+      "gold_similarity": null,
+      "top_semantic_similarity": 0.424
+    },
+    {
+      "category": "typo_name",
+      "q": "Show details of Pranav Iot",
+      "hybrid_rank": 8,
+      "gold_semantic_rank": 6,
+      "gold_similarity": 0.36,
+      "top_semantic_similarity": 0.378
+    },
+    {
+      "category": "typo_name",
+      "q": "Show details of Vidya Roa",
+      "hybrid_rank": 6,
+      "gold_semantic_rank": 7,
+      "gold_similarity": 0.499,
+      "top_semantic_similarity": 0.528
+    },
+    {
+      "category": "typo_name",
+      "q": "Show details of Tanvi Silav",
+      "hybrid_rank": 2,
+      "gold_semantic_rank": 19,
+      "gold_similarity": 0.423,
+      "top_semantic_similarity": 0.501
+    },
+    {
+      "category": "policy",
+      "q": "How far ahead do I need to apply for time off?",
+      "hybrid_rank": 2,
+      "gold_semantic_rank": 2,
+      "gold_similarity": 0.382,
+      "top_semantic_similarity": 0.445
+    },
+    {
+      "category": "policy",
+      "q": "What's the deadline for submitting reimbursement claims?",
+      "hybrid_rank": null,
+      "gold_semantic_rank": 2,
+      "gold_similarity": 0.244,
+      "top_semantic_similarity": 0.248
+    },
+    {
+      "category": "policy",
+      "q": "When do pay raises kick in?",
+      "hybrid_rank": null,
+      "gold_semantic_rank": 1,
+      "gold_similarity": 0.301,
+      "top_semantic_similarity": 0.301
+    }
+  ]
+}
