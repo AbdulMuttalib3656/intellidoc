@@ -1,59 +1,78 @@
-"""
-Security helpers: password hashing (bcrypt via passlib) and JWT access/refresh
-tokens (python-jose). Kept isolated so auth logic in api/auth.py stays thin.
-"""
+"""Password hashing (bcrypt) and JWT helpers (PyJWT)."""
+import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
 
-from jose import JWTError, jwt
-from passlib.context import CryptContext
+import bcrypt
+import jwt
+from jwt import InvalidTokenError
 
 from app.core.config import settings
 
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+# bcrypt only looks at the first 72 bytes; newer versions raise instead of truncating
+_BCRYPT_MAX_BYTES = 72
 
 
 def hash_password(plain_password: str) -> str:
-    return pwd_context.hash(plain_password)
+    pw = plain_password.encode("utf-8")[:_BCRYPT_MAX_BYTES]
+    return bcrypt.hashpw(pw, bcrypt.gensalt(rounds=12)).decode("utf-8")
 
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
-    return pwd_context.verify(plain_password, hashed_password)
+    try:
+        return bcrypt.checkpw(plain_password.encode("utf-8")[:_BCRYPT_MAX_BYTES], hashed_password.encode("utf-8"))
+    except ValueError:
+        return False
 
 
-def _create_token(subject: str, expires_delta: timedelta, token_type: Literal["access", "refresh"], extra_claims: dict[str, Any] | None = None) -> str:
+def _create_token(
+    subject: str,
+    expires_delta: timedelta,
+    token_type: Literal["access", "refresh"],
+    token_version: int,
+    extra: dict[str, Any] | None = None,
+) -> str:
     now = datetime.now(timezone.utc)
     payload: dict[str, Any] = {
         "sub": subject,
         "iat": now,
         "exp": now + expires_delta,
         "type": token_type,
+        "ver": token_version,
+        "jti": uuid.uuid4().hex,
     }
-    if extra_claims:
-        payload.update(extra_claims)
+    if extra:
+        payload.update(extra)
     return jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
 
 
-def create_access_token(user_id: str, role: str) -> str:
+def create_access_token(user_id: str, role: str, token_version: int = 0) -> str:
     return _create_token(
-        subject=user_id,
-        expires_delta=timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES),
-        token_type="access",
-        extra_claims={"role": role},
+        user_id,
+        timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES),
+        "access",
+        token_version,
+        {"role": role},
     )
 
 
-def create_refresh_token(user_id: str) -> str:
+def create_refresh_token(user_id: str, token_version: int = 0) -> str:
     return _create_token(
-        subject=user_id,
-        expires_delta=timedelta(minutes=settings.REFRESH_TOKEN_EXPIRE_MINUTES),
-        token_type="refresh",
+        user_id,
+        timedelta(minutes=settings.REFRESH_TOKEN_EXPIRE_MINUTES),
+        "refresh",
+        token_version,
     )
 
 
 def decode_token(token: str) -> dict[str, Any]:
-    """Raises jose.JWTError if invalid/expired — caller is responsible for handling."""
-    return jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
+    """Raises InvalidTokenError on a bad signature, expiry or malformed token."""
+    return jwt.decode(
+        token,
+        settings.SECRET_KEY,
+        algorithms=[settings.ALGORITHM],
+        options={"require": ["sub", "exp", "type"]},
+    )
 
 
 __all__ = [
@@ -62,5 +81,5 @@ __all__ = [
     "create_access_token",
     "create_refresh_token",
     "decode_token",
-    "JWTError",
+    "InvalidTokenError",
 ]
