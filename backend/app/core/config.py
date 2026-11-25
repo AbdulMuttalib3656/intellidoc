@@ -1,6 +1,6 @@
 """
 App settings, loaded from environment variables (or backend/.env locally).
-See .env.example for the full list.
+See docs/DEPLOYMENT_GUIDE.md for the full list.
 """
 from functools import lru_cache
 

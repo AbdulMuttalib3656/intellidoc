@@ -103,7 +103,7 @@ pandas · PyMuPDF · Google Gemini · React 18 · Vite · React Router · Docker
 **Docker (everything):**
 
 ```bash
-cp backend/.env.example .env      # optional: add GEMINI_API_KEY
+echo "GEMINI_API_KEY=your-key" > .env   # optional
 docker compose up --build
 # open http://localhost:5173 and create the first admin account
 ```
@@ -115,7 +115,7 @@ docker compose up --build
 cd backend
 python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install -r requirements-dev.txt
-cp .env.example .env                                     # set DATABASE_URL and SECRET_KEY
+# create backend/.env with DATABASE_URL and SECRET_KEY (see docs/DEPLOYMENT_GUIDE.md)
 python -m alembic upgrade head
 uvicorn app.main:app --reload
 

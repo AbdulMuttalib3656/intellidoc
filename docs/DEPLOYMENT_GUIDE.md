@@ -31,7 +31,7 @@ The frontend is on port 5173 and the API on 8000. Put a reverse proxy with TLS (
 
 ## Environment variables
 
-See `backend/.env.example` for all of them. The ones that matter in production:
+All settings are read from environment variables (or `backend/.env` locally); defaults live in `backend/app/core/config.py`. The ones that matter in production:
 
 | variable | |
 |---|---|
