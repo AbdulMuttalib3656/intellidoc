@@ -6,6 +6,8 @@ don't contain the answer, it says so.
 
 ![Answering a lookup, a follow-up, an aggregate and a policy question](docs/screenshots/chat.png)
 
+**[Watch the 2-minute demo](docs/demo.mp4)**: upload, lookups with citations, follow-ups, a misspelled name, computed totals, a policy question, an off-topic refusal and the admin dashboard.
+
 ## What it does
 
 - **Look things up.** "Phone number of E1042", "Show details of Priya Nair", "Whose email is ravi@acme.in?"
