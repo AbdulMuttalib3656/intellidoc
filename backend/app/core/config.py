@@ -3,7 +3,6 @@ App settings, loaded from environment variables (or backend/.env locally).
 See .env.example for the full list.
 """
 from functools import lru_cache
-from typing import List
 
 from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -81,11 +80,11 @@ class Settings(BaseSettings):
         return self
 
     @property
-    def cors_origins_list(self) -> List[str]:
+    def cors_origins_list(self) -> list[str]:
         return [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]
 
     @property
-    def allowed_extensions_list(self) -> List[str]:
+    def allowed_extensions_list(self) -> list[str]:
         return [e.strip().lstrip(".") for e in self.ALLOWED_EXTENSIONS.split(",") if e.strip()]
 
     @property

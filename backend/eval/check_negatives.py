@@ -1,7 +1,9 @@
 """Which unanswerable questions still return results, and through which signal."""
+# isort: skip_file
 import sys
 
 sys.argv.append("--reuse")
+# benchmark must be imported first: it sets env vars before app settings load
 from eval import benchmark as b  # noqa: E402
 from eval.dataset import NEGATIVES  # noqa: E402
 

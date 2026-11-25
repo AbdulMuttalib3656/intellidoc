@@ -1,7 +1,7 @@
 """Admin-only: user management and usage analytics."""
 import uuid
 from collections import Counter
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func
@@ -100,7 +100,7 @@ def _percentile(values: list[int], pct: float) -> int | None:
 def usage_stats(
     days: int = Query(default=14, ge=1, le=90), db: Session = Depends(get_db), _admin: User = Depends(require_admin)
 ):
-    since = datetime.now(timezone.utc) - timedelta(days=days)
+    since = datetime.now(UTC) - timedelta(days=days)
 
     answers = (
         db.query(
@@ -123,12 +123,12 @@ def usage_stats(
 
     per_day: dict[str, list[int]] = {}
     for i in range(days):
-        d = (datetime.now(timezone.utc) - timedelta(days=days - 1 - i)).date().isoformat()
+        d = (datetime.now(UTC) - timedelta(days=days - 1 - i)).date().isoformat()
         per_day[d] = [0, 0]
     cited: Counter = Counter()
     names: dict[str, str] = {}
     for a in answers:
-        created = a.created_at if a.created_at.tzinfo else a.created_at.replace(tzinfo=timezone.utc)
+        created = a.created_at if a.created_at.tzinfo else a.created_at.replace(tzinfo=UTC)
         key = created.date().isoformat()
         if key in per_day:
             per_day[key][0] += 1

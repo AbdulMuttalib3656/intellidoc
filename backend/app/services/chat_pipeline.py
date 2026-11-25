@@ -13,7 +13,7 @@ import time
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
@@ -182,7 +182,7 @@ def finish_turn(db: Session, turn: Turn, answer_text: str, mode: str) -> ChatMes
     turn.session.context_state = context_resolver.update_context_state(
         turn.session.context_state or {}, turn.resolved_query, top_row
     )
-    turn.session.updated_at = datetime.now(timezone.utc)
+    turn.session.updated_at = datetime.now(UTC)
     db.commit()
     db.refresh(msg)
     return msg

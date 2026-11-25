@@ -7,7 +7,7 @@ Assistant messages keep a snapshot of the sources they were grounded in, so
 citations still render after the underlying document is re-processed.
 """
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Integer, SmallInteger, String, Text, Uuid, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -57,7 +57,7 @@ class ChatMessage(Base):
     # set in Python, not via now(): Postgres now() is the transaction start time,
     # so a question and its answer saved together would tie and sort randomly
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), server_default=func.now(), index=True
+        DateTime(timezone=True), default=lambda: datetime.now(UTC), server_default=func.now(), index=True
     )
 
     session = relationship("ChatSession", back_populates="messages")

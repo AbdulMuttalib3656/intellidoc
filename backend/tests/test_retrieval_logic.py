@@ -30,19 +30,19 @@ def test_known_words_and_numbers_are_left_alone():
 
 def test_semantic_gate_keeps_clear_winner_below_floor():
     ids = _ids(6)
-    hits = list(zip(ids, [0.30, 0.17, 0.16, 0.15, 0.14, 0.13]))
+    hits = list(zip(ids, [0.30, 0.17, 0.16, 0.15, 0.14, 0.13], strict=False))
     kept, clear = gate_semantic(hits, min_sim=0.35)
     assert clear is True
     assert [c for c, _ in kept] == [ids[0]]
 
 
 def test_semantic_gate_drops_flat_low_scores():
-    hits = list(zip(_ids(6), [0.30, 0.29, 0.28, 0.28, 0.27, 0.26]))
+    hits = list(zip(_ids(6), [0.30, 0.29, 0.28, 0.28, 0.27, 0.26], strict=False))
     kept, clear = gate_semantic(hits, min_sim=0.35)
     assert kept == [] and clear is False
 
 
 def test_semantic_gate_keeps_everything_above_floor():
-    hits = list(zip(_ids(3), [0.6, 0.55, 0.4]))
+    hits = list(zip(_ids(3), [0.6, 0.55, 0.4], strict=False))
     kept, _ = gate_semantic(hits, min_sim=0.35)
     assert len(kept) == 3
