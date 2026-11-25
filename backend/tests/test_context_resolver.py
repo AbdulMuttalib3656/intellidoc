@@ -58,6 +58,14 @@ def test_resolve_query_does_not_override_explicit_new_subject():
     assert "Ravi Kumar" not in resolved
 
 
+def test_new_full_question_does_not_inherit_previous_subject():
+    # regression: "Average salary by department" was rewritten to "... (Ravi Kumar)"
+    state = {"entity_name": "Ravi Kumar"}
+    assert cr.resolve_query("Average salary by department", state) == "Average salary by department"
+    assert cr.resolve_query("How many people work in Pune?", state) == "How many people work in Pune?"
+    assert "Ravi Kumar" in cr.resolve_query("phone number?", state)
+
+
 def test_update_context_state_prefers_structured_record_name():
     state = cr.update_context_state({}, "Show details of Ravi Kumar", {"Name": "Ravi Kumar", "Phone": "123"})
     assert state["entity_name"] == "Ravi Kumar"

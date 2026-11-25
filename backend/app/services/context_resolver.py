@@ -89,6 +89,18 @@ _POSSESSIVE = re.compile(r"\b(?:his|hers|their|its)\b|\bher\b(?=\s+\w)", re.IGNO
 _OBJECT = re.compile(r"\b(he|she|him|her|they|them|it)\b", re.IGNORECASE)
 
 
+_AGGREGATE_HINT = re.compile(
+    r"\b(how many|count|total|sum|average|avg|mean|median|max|min|highest|lowest|by|per|each|all|every|list)\b", re.IGNORECASE
+)
+
+
+def _is_short_followup(message: str) -> bool:
+    words = message.strip().rstrip("?.!").split()
+    if _FOLLOWUP_PATTERNS[1].search(message.strip()):
+        return True
+    return len(words) <= 3 and not _AGGREGATE_HINT.search(message)
+
+
 def resolve_query(message: str, context_state: dict) -> str:
     """Rewrite a follow-up so it names the last known subject.
 
@@ -107,7 +119,9 @@ def resolve_query(message: str, context_state: dict) -> str:
     if message_needs_context(message) or not own_subject:
         rewritten = _POSSESSIVE.sub(f"{last_entity}'s", message)
         rewritten = _OBJECT.sub(last_entity, rewritten)
-        if rewritten == message and not own_subject:
+        # only bolt the subject onto short, subject-less follow-ups ("phone number?").
+        # A full new question like "Average salary by department" is about everyone.
+        if rewritten == message and not own_subject and _is_short_followup(message):
             rewritten = f"{message} ({last_entity})"
         return rewritten
 

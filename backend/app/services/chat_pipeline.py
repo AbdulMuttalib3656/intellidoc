@@ -39,6 +39,7 @@ class Turn:
     retrieval_ms: int = 0
     started: float = field(default_factory=time.perf_counter)
     is_new_session: bool = False
+    corrected_terms: list[str] | None = None
 
     @property
     def mode(self) -> str:
@@ -130,7 +131,9 @@ def begin_turn(
     if turn.table_answer is not None:
         turn.sources = [_source_from_table(turn.table_answer)]
     else:
-        turn.chunks = retrieval.retrieve(db, resolved, user, document_ids=document_ids)
+        stats = retrieval.RetrievalStats()
+        turn.chunks = retrieval.retrieve(db, resolved, user, document_ids=document_ids, stats=stats)
+        turn.corrected_terms = stats.signals.get("corrected")
         turn.sources = [_source_from_chunk(i, c) for i, c in enumerate(turn.chunks, start=1)]
     turn.retrieval_ms = int((time.perf_counter() - t0) * 1000)
     return turn
@@ -148,7 +151,11 @@ class TurnAnswer:
         if self.turn.table_answer is not None:
             yield self.turn.table_answer.markdown()
             return
-        self._stream = llm.AnswerStream(self.turn.question, self.turn.chunks, self.turn.history)
+        question = self.turn.question
+        if self.turn.corrected_terms:
+            # retrieval matched a misspelled name to its closest spelling; tell the model
+            question += f"\n(Spelling in the question may be off. Closest match in the records: {' '.join(self.turn.corrected_terms)})"
+        self._stream = llm.AnswerStream(question, self.turn.chunks, self.turn.history)
         yield from self._stream
 
 
