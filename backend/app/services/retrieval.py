@@ -16,12 +16,13 @@ signals clears its bar we return nothing, and the chat layer answers "not
 found" without calling the LLM.
 """
 import re
+import threading
 import time
 import uuid
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 
-from sqlalchemy import desc, func, literal_column, or_
+from sqlalchemy import desc, func, literal, literal_column, or_, text
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -30,6 +31,12 @@ from app.models.user import User
 from app.services.vector_store import query_similar
 
 RRF_K = 60
+# A semantic hit below RETRIEVAL_MIN_SIMILARITY is still trusted when it clearly
+# stands out from the rest (top-1 minus top-5 similarity). Unanswerable
+# questions produce flat score lists; see eval/RESULTS.md for the profile.
+SEMANTIC_MARGIN = 0.08
+SEMANTIC_MARGIN_FLOOR = 0.2
+FUZZY_MIN = 0.6
 
 # Question scaffolding that carries no retrieval signal. Field names like
 # "phone" or "email" are deliberately NOT here - they help ranking.
@@ -96,9 +103,19 @@ def identifier_terms(query: str) -> list[str]:
         tok = raw.strip(".,;:!?-_")
         if len(tok) < 3:
             continue
-        if "@" in tok or (any(c.isdigit() for c in tok) and any(c.isalpha() for c in tok)) or (tok.isdigit() and len(tok) >= 4):
+        has_digit = any(c.isdigit() for c in tok)
+        has_alpha = any(c.isalpha() for c in tok)
+        # bare 4-digit numbers are usually years ("in 2018"); leave those to full-text search
+        if "@" in tok or (has_digit and has_alpha) or (tok.isdigit() and len(tok) >= 5):
             found.setdefault(tok, None)
     return list(found)
+
+
+def name_like_terms(query: str) -> set[str]:
+    """Lowercased words written with a capital letter, excluding the first word
+    of the sentence. Only these are candidates for spelling correction."""
+    words = re.findall(r"[A-Za-z]+", query)
+    return {w.lower() for i, w in enumerate(words) if i > 0 and w[0].isupper()}
 
 
 def looks_like_identifier(query: str) -> bool:
@@ -144,8 +161,8 @@ def _exact_search(db: Session, terms: list[str], doc_ids: list[uuid.UUID], limit
 
 def _keyword_search_pg(db: Session, terms: list[str], doc_ids: list[uuid.UUID], limit: int) -> list[uuid.UUID]:
     cfg = literal_column("'english'::regconfig")
-    # same expression as the GIN index in migration 0001, so the index is used
-    tsv = func.to_tsvector(cfg, DocumentChunk.content)
+    # stored, GIN-indexed tsvector column (migration 0003)
+    tsv = literal_column("document_chunks.content_tsv")
     tsq = func.to_tsquery(cfg, " | ".join(terms))
     rank = func.ts_rank_cd(tsv, tsq, 1).label("rank")
     rows = (
@@ -187,6 +204,88 @@ def _keyword_search(db: Session, terms: list[str], doc_ids: list[uuid.UUID], lim
     return _keyword_search_pg(db, terms, doc_ids, limit)
 
 
+# ---------------------------------------------------------------- spelling correction
+
+_vocab_cache: dict[uuid.UUID, tuple[int, Counter]] = {}
+_vocab_lock = threading.Lock()
+_LETTERS = "abcdefghijklmnopqrstuvwxyz"
+
+
+def _document_vocab(db: Session, doc_ids: list[uuid.UUID]) -> Counter:
+    """Word counts over the given documents, cached per document version."""
+    counts = dict(db.query(Document.id, Document.chunk_count).filter(Document.id.in_(doc_ids)).all())
+    total: Counter = Counter()
+    for doc_id, chunk_count in counts.items():
+        with _vocab_lock:
+            cached = _vocab_cache.get(doc_id)
+        if cached is None or cached[0] != chunk_count:
+            vocab: Counter = Counter()
+            for (content,) in db.query(DocumentChunk.content).filter(DocumentChunk.document_id == doc_id).yield_per(1000):
+                vocab.update(_ALNUM.findall(content.lower()))
+            cached = (chunk_count, vocab)
+            with _vocab_lock:
+                _vocab_cache[doc_id] = cached
+        total.update(cached[1])
+    return total
+
+
+def _edits1(word: str) -> set[str]:
+    splits = [(word[:i], word[i:]) for i in range(len(word) + 1)]
+    deletes = [a + b[1:] for a, b in splits if b]
+    transposes = [a + b[1] + b[0] + b[2:] for a, b in splits if len(b) > 1]
+    replaces = [a + c + b[1:] for a, b in splits if b for c in _LETTERS]
+    inserts = [a + c + b for a, b in splits for c in _LETTERS]
+    return set(deletes + transposes + replaces + inserts)
+
+
+def correct_terms(terms: list[str], vocab: Counter, only: set[str] | None = None) -> list[str]:
+    """Replace unknown alphabetic terms (len >= 4, and in `only` if given) with the most frequent known
+    word one edit away. Known words and numbers are left alone."""
+    out = []
+    for t in terms:
+        if t in vocab or len(t) < 4 or not t.isalpha() or (only is not None and t not in only):
+            out.append(t)
+            continue
+        candidates = [w for w in _edits1(t) if w in vocab]
+        out.append(max(candidates, key=vocab.__getitem__) if candidates else t)
+    return out
+
+
+_trgm_available: bool | None = None
+
+
+def _has_trgm(db: Session) -> bool:
+    global _trgm_available
+    if _trgm_available is None:
+        try:
+            _trgm_available = bool(
+                db.execute(text("SELECT 1 FROM pg_extension WHERE extname = 'pg_trgm'")).scalar()
+            )
+        except Exception:  # noqa: BLE001
+            db.rollback()
+            _trgm_available = False
+    return _trgm_available
+
+
+def _fuzzy_search(db: Session, terms: list[str], doc_ids: list[uuid.UUID], limit: int) -> list[uuid.UUID]:
+    """Typo-tolerant match ("Aarav Kumra" -> "Aarav Kumar") via pg_trgm word_similarity."""
+    if settings.is_sqlite or not terms or not _has_trgm(db):
+        return []
+    phrase = " ".join(terms)
+    if len(phrase) < 5:
+        return []
+    sim = func.word_similarity(phrase, DocumentChunk.content).label("sim")
+    rows = (
+        db.query(DocumentChunk.id, sim)
+        .filter(DocumentChunk.document_id.in_(doc_ids))
+        .filter(literal(phrase).op("<%")(DocumentChunk.content))  # uses the trigram index
+        .order_by(desc("sim"), DocumentChunk.chunk_index)
+        .limit(limit)
+        .all()
+    )
+    return [r[0] for r in rows if r[1] >= FUZZY_MIN]
+
+
 def _semantic_search(query: str, doc_ids: list[uuid.UUID], limit: int) -> list[tuple[uuid.UUID, float]]:
     hits = query_similar(query, top_k=limit, document_ids=[str(d) for d in doc_ids])
     out = []
@@ -195,6 +294,19 @@ def _semantic_search(query: str, doc_ids: list[uuid.UUID], limit: int) -> list[t
         if cid:
             out.append((uuid.UUID(cid), h["similarity"]))
     return out
+
+
+def gate_semantic(hits: list[tuple[uuid.UUID, float]], min_sim: float) -> tuple[list, bool]:
+    """Keep semantic hits above the absolute floor, or - when the top hit is
+    a clear winner over the 5th - the hits close to the top."""
+    if not hits:
+        return [], False
+    top = hits[0][1]
+    fifth = hits[min(4, len(hits) - 1)][1]
+    clear = len(hits) >= 5 and top >= SEMANTIC_MARGIN_FLOOR and top - fifth >= SEMANTIC_MARGIN
+    if clear:
+        return [(c, sim) for c, sim in hits if sim >= min_sim or sim >= top - SEMANTIC_MARGIN / 2], True
+    return [(c, sim) for c, sim in hits if sim >= min_sim], False
 
 
 # ---------------------------------------------------------------- fusion
@@ -219,41 +331,54 @@ def retrieve(
         return []
 
     pool = max(limit * 3, 20)
+    terms = content_terms(query)
     exact = _exact_search(db, identifier_terms(query), doc_ids, pool)
-    keyword = _keyword_search(db, content_terms(query), doc_ids, pool)
+    if not exact and terms:
+        corrected = correct_terms(terms, _document_vocab(db, doc_ids), only=name_like_terms(query))
+        if corrected != terms:
+            stats.signals["corrected"] = corrected
+            terms = corrected
+    keyword = _keyword_search(db, terms, doc_ids, pool)
+    fuzzy = [] if exact else _fuzzy_search(db, terms, doc_ids, pool)
     semantic_all = _semantic_search(query, doc_ids, pool)
-    semantic = [(cid, sim) for cid, sim in semantic_all if sim >= min_sim]
+    semantic, clear_winner = gate_semantic(semantic_all, min_sim)
     similarity_by_id = dict(semantic_all)
 
     stats.exact_hits, stats.keyword_hits, stats.semantic_hits = len(exact), len(keyword), len(semantic)
+    stats.signals.update({"fuzzy": len(fuzzy), "semantic_clear_winner": clear_winner})
 
-    # Keyword hits alone are weak evidence (one shared word is enough to match),
-    # so they only count when backed by an exact or semantic hit somewhere, or
-    # when they match most of the query's terms (checked below).
-    if not exact and not semantic and not keyword:
+    if not (exact or keyword or fuzzy or semantic):
         stats.elapsed_ms = (time.perf_counter() - started) * 1000
         return []
 
     fused: dict[uuid.UUID, float] = defaultdict(float)
     kinds: dict[uuid.UUID, set[str]] = defaultdict(set)
-    for rank, cid in enumerate(exact):
-        fused[cid] += 1.0 / (RRF_K + rank + 1) + 1.0  # exact identifier matches always lead
-        kinds[cid].add("exact")
-    for rank, cid in enumerate(keyword):
-        fused[cid] += 1.0 / (RRF_K + rank + 1)
-        kinds[cid].add("keyword")
-    for rank, (cid, _sim) in enumerate(semantic):
-        fused[cid] += 1.0 / (RRF_K + rank + 1)
-        kinds[cid].add("semantic")
 
-    if not exact and not semantic:
-        # keyword-only: require the top hit to cover at least half the terms
-        terms = content_terms(query)
-        top_ids = sorted(fused, key=fused.get, reverse=True)[:1]
-        top_text = db.query(DocumentChunk.content).filter(DocumentChunk.id.in_(top_ids)).scalar() or ""
+    def add(ids, kind: str, weight: float = 1.0) -> None:
+        for rank, cid in enumerate(ids):
+            fused[cid] += weight / (RRF_K + rank + 1)
+            kinds[cid].add(kind)
+
+    add(exact, "exact")
+    for cid in exact:
+        fused[cid] += 1.0  # an exact identifier match always leads
+    add(keyword, "keyword")
+    add(fuzzy, "fuzzy")
+    add([cid for cid, _ in semantic], "semantic")
+    if clear_winner:
+        fused[semantic[0][0]] += 1.0 / (RRF_K + 1)  # one passage clearly stands out: count it twice
+    for cid, sim in similarity_by_id.items():
+        if cid in fused:
+            fused[cid] += sim * 1e-4  # tie-break equal RRF scores by similarity
+
+    if not (exact or semantic or fuzzy):
+        # keyword-only evidence is weak (one shared word matches); require the
+        # top hit to cover more than half of the query's terms
+        top_id = max(fused, key=fused.get)
+        top_text = db.query(DocumentChunk.content).filter(DocumentChunk.id == top_id).scalar() or ""
         words = set(_ALNUM.findall(top_text.lower()))
         covered = sum(1 for t in terms if t in words or any(w.startswith(t) for w in words))
-        if not terms or covered / len(terms) < 0.5:
+        if not terms or covered / len(terms) <= 0.5:
             stats.elapsed_ms = (time.perf_counter() - started) * 1000
             return []
 

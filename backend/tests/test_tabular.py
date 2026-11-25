@@ -80,6 +80,25 @@ def test_numeric_comparison(table):
     assert ans.value == 2
 
 
+def test_at_least_is_a_filter_not_a_min(table):
+    ans = run("How many employees are paid at least 95000?", table)
+    assert ans.plan.metric == "count" and ans.value == 2
+
+
+def test_plural_column_mention(table):
+    t = table
+    t.df["City"] = ["Pune", "Pune", "Delhi", "Goa", "Pune", "Delhi"]
+    t.columns = list(t.df.columns)
+    assert run("How many unique cities are there?", t).value == 3
+
+
+def test_identifier_like_columns_are_not_measures(table):
+    table.df["Phone"] = ["98450 12345"] * 6
+    table.columns = list(table.df.columns)
+    # "earn" implies Salary even though Phone is also numeric-looking
+    assert run("How many people earn more than 90000?", table).value == 2
+
+
 def test_which_group_has_the_most(table):
     ans = run("Which department has the most employees?", table)
     assert ans.groups == [("Engineering", 3)]

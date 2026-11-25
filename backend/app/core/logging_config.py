@@ -45,6 +45,9 @@ def configure_logging() -> None:
     logging.getLogger("uvicorn.access").setLevel(logging.WARNING)
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("chromadb").setLevel(logging.WARNING)
+    # chromadb 0.5's posthog client is incompatible with current posthog and
+    # logs an error on every call even with telemetry disabled
+    logging.getLogger("chromadb.telemetry").setLevel(logging.CRITICAL)
     logging.getLogger("sentence_transformers").setLevel(logging.WARNING)
 
 

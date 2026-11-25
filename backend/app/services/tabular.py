@@ -31,7 +31,7 @@ MAX_GROUPS = 25
 
 _STRONG = re.compile(
     r"\b(how many|count|number of|total|sum|average|avg|mean|median|maximum|minimum|max|min|highest|lowest|"
-    r"largest|smallest|biggest|distinct|unique|breakdown)\b",
+    r"largest|smallest|biggest|distinct|unique|breakdown|combined)\b",
     re.IGNORECASE,
 )
 
@@ -353,7 +353,7 @@ _METRIC_WORDS = [
     ("median", r"\bmedian\b"),
     ("sum", r"\b(total|sum|combined|overall)\b"),
     ("max", r"\b(highest|maximum|max|largest|biggest|most|top)\b"),
-    ("min", r"\b(lowest|minimum|min|smallest|least|bottom)\b"),
+    ("min", r"\b(lowest|minimum|min|smallest|least|fewest|bottom)\b"),
     ("count", r"\b(how many|count|number of)\b"),
 ]
 _COMPARE = [
@@ -368,23 +368,55 @@ def _mentions(question: str, phrase: str) -> bool:
     words = [w for w in re.split(r"[\s_\-/]+", phrase.lower()) if w]
     if not words:
         return False
-    pattern = r"\b" + r"[\s_\-/]*".join(re.escape(w) for w in words) + r"s?\b"
+    *head, last = words
+    # plural of the last word: city -> cities, branch -> branches, salary -> salaries
+    if last.endswith("y") and len(last) > 2:
+        last_re = re.escape(last[:-1]) + r"(?:y|ies)"
+    else:
+        last_re = re.escape(last) + r"(?:s|es)?"
+    pattern = r"\b" + r"[\s_\-/]*".join([*(re.escape(w) for w in head), last_re]) + r"\b"
     return re.search(pattern, question.lower()) is not None
 
 
+# numeric-looking columns that are labels, not quantities
+_IDENTIFIER_COLUMN = re.compile(r"\b(id|phone|mobile|contact|zip|pin|postal|code|no|number|year|date)\b", re.IGNORECASE)
+# words people use for a column they don't name ("who earns the most")
+_MEASURE_SYNONYMS = {
+    r"\b(earn|earns|earning|paid|pay|income|ctc|compensation|wage|wages)\b": ("salary", "pay", "income", "ctc", "wage", "compensation"),
+    r"\b(cost|costs|spent|spend|price|priced)\b": ("cost", "price", "amount", "spend"),
+    r"\b(sold|sales|revenue)\b": ("revenue", "sales", "amount"),
+}
+
+
 def _numeric_columns(table: Table) -> list[str]:
-    return [c for c in table.columns if len(table.df[c].dropna()) and to_number(table.df[c].dropna()).notna().mean() > 0.8]
+    out = []
+    for c in table.columns:
+        values = table.df[c].dropna()
+        if len(values) and to_number(values).notna().mean() > 0.8 and not _IDENTIFIER_COLUMN.search(c.replace("_", " ")):
+            out.append(c)
+    return out
+
+
+def _implied_measure(q: str, numeric: list[str]) -> str | None:
+    for pattern, hints in _MEASURE_SYNONYMS.items():
+        if re.search(pattern, q):
+            for c in numeric:
+                if any(h in c.lower() for h in hints):
+                    return c
+    return None
 
 
 def heuristic_plan(question: str, tables: list[Table]) -> tuple[QueryPlan, Table] | None:
     q = question.lower()
 
     metric = None
+    # "at least 5" / "more than 10" are filters, not the metric
+    q_metric = re.sub(r"\b(at least|at most|no less than|no more than|more than|less than|fewer than)\b", " ", q)
     for name, pattern in _METRIC_WORDS:
-        if re.search(pattern, q):
+        if re.search(pattern, q_metric):
             metric = name
             break
-    if metric is None:
+    if metric is None and not _WHICH_MOST.search(q):
         return None
     # "how many ... total" is still a count
     if metric in ("sum",) and re.search(r"\b(how many|number of)\b", q):
@@ -426,6 +458,8 @@ def heuristic_plan(question: str, tables: list[Table]) -> tuple[QueryPlan, Table
         mentioned = [c for c in numeric if _mentions(q, c) and c != group_by]
         if mentioned:
             column = max(mentioned, key=len)
+        elif _implied_measure(q, numeric):
+            column = _implied_measure(q, numeric)
         elif len(numeric) == 1:
             column = numeric[0]
         else:
@@ -501,6 +535,8 @@ def _comparison_filters(q: str, table: Table, numeric: list[str], metric_column:
                 col = max(positions)[1]
             elif metric_column:
                 col = metric_column
+            elif _implied_measure(q, numeric):
+                col = _implied_measure(q, numeric)
             elif len(numeric) == 1:
                 col = numeric[0]
             if col:
