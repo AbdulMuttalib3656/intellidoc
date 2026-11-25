@@ -256,6 +256,9 @@ def main():
         "latency_ms": {"p50": round(pct(tlat[1:], 0.5), 1), "p95": round(pct(tlat[1:], 0.95), 1)},
         "details": details,
     }
+    # the table engine must stay out of lookups and policy questions
+    hijacked = [q.text for q in queries if tabular.answer_table_question(db, q.text, doc_ids) is not None]
+    report["table_engine"]["false_triggers"] = {"n": len(queries), "count": len(hijacked), "examples": hijacked[:10]}
     report["chunks_in_db"] = db.query(func.count(DocumentChunk.id)).scalar()
     report["hybrid_misses"] = misses
 
@@ -307,6 +310,8 @@ def render_markdown(r: dict) -> str:
         "",
         f"- exact-match accuracy: **{t['exact_accuracy']:.1%}** ({round(t['exact_accuracy'] * t['n'])}/{t['n']})",
         f"- latency p50 / p95: {t['latency_ms']['p50']:.0f} / {t['latency_ms']['p95']:.0f} ms",
+        f"- wrongly took over a non-aggregate question (lookups, policy, off-topic): "
+        f"**{t['false_triggers']['count']} of {t['false_triggers']['n']}**",
         "- RAG alone can't answer these: the LLM only ever sees 8 of the 2,000 rows.",
         "",
         "| question | expected | got | |",

@@ -30,7 +30,9 @@ FILTER_OPS = ("eq", "neq", "contains", "gt", "gte", "lt", "lte", "in")
 MAX_GROUPS = 25
 
 _STRONG = re.compile(
-    r"\b(how many|count|number of|total|sum|average|avg|mean|median|maximum|minimum|max|min|highest|lowest|"
+    # "number of" only after the/total/what - "phone number of X" is a lookup, not a count
+    r"\b(how many|count|(?:^|(?<=\bthe )|(?<=\btotal )|(?<=\bwhat )|(?<=\bwhats ))number of|total|sum|average|avg|"
+    r"mean|median|maximum|minimum|max|min|highest|lowest|"
     r"largest|smallest|biggest|distinct|unique|breakdown|combined)\b",
     re.IGNORECASE,
 )
@@ -270,7 +272,7 @@ class TableAnswer:
             f" ({t.sheet})" if t.filename.lower().endswith(("xlsx", "xls")) else ""
         )
         if p.group_by:
-            label = "Rows" if p.metric == "count" else f"{p.metric.title()} of {p.column}"
+            label = "Rows" if p.metric == "count" else f"{_METRIC_NAME[p.metric].title()} {p.column}"
             if p.metric == "count_distinct":
                 label = f"Distinct {p.column}"
             lines = [f"{label} by **{p.group_by}**{where} [1]:", "", f"| {p.group_by} | {label} |", "|---|---:|"]
@@ -283,8 +285,7 @@ class TableAnswer:
         elif p.metric == "count_distinct":
             head = f"There are **{_fmt(self.value)}** distinct values of {p.column}{where} [1]."
         else:
-            names = {"avg": "average", "sum": "total", "min": "minimum", "max": "maximum", "median": "median"}
-            head = f"The {names[p.metric]} {p.column}{where} is **{_fmt(self.value)}** [1]."
+            head = f"The {_METRIC_NAME[p.metric]} {p.column}{where} is **{_fmt(self.value)}** [1]."
         lines = [head]
         if p.metric in ("min", "max") and self.example_rows:
             lines.append("")
@@ -293,6 +294,9 @@ class TableAnswer:
                 lines.append("- " + " · ".join(f"{k}: {v}" for k, v in list(r.items())[:6]))
         lines += ["", f"_Computed over {scope}._"]
         return "\n".join(lines)
+
+
+_METRIC_NAME = {"avg": "average", "sum": "total", "min": "minimum", "max": "maximum", "median": "median"}
 
 
 def _fmt(v) -> str:
@@ -354,7 +358,7 @@ _METRIC_WORDS = [
     ("sum", r"\b(total|sum|combined|overall)\b"),
     ("max", r"\b(highest|maximum|max|largest|biggest|most|top)\b"),
     ("min", r"\b(lowest|minimum|min|smallest|least|fewest|bottom)\b"),
-    ("count", r"\b(how many|count|number of)\b"),
+    ("count", r"\b(how many|count|(?:^|(?<=\bthe )|(?<=\btotal )|(?<=\bwhat )|(?<=\bwhats )|(?<=\bwhat\'s ))number of)\b"),
 ]
 _COMPARE = [
     ("gte", r"(?:at least|no less than|>=)"),
@@ -397,6 +401,33 @@ def _numeric_columns(table: Table) -> list[str]:
     return out
 
 
+# nouns that mean "rows of this sheet" when counted
+_ROW_NOUNS = {
+    "row", "record", "entry", "entries", "line", "item", "people", "person", "persons", "employee", "staff",
+    "member", "user", "customer", "client", "student", "order", "product", "transaction", "account", "case",
+    "ticket", "invoice", "vendor", "supplier", "deal", "lead", "contact", "candidate", "patient", "team",
+}
+
+
+def _counts_rows_of(q: str, table: Table) -> bool:
+    """For "how many <noun> ...", is <noun> something this table has rows of?
+    "how many days of leave" is not about the employee sheet; "how many staff" is."""
+    m = re.search(r"\bhow many ([a-z][a-z\-]*)", q)
+    if not m:
+        return True
+    noun = m.group(1)
+    singular = re.sub(r"(ies)$", "y", noun)
+    singular = re.sub(r"(?<!s)s$", "", singular)
+    if noun in _ROW_NOUNS or singular in _ROW_NOUNS:
+        return True
+    stem = re.sub(r"\.[a-z]+$", "", table.filename.lower())
+    if any(singular and w.startswith(singular[:5]) for w in re.split(r"[\s_\-]+", stem) if len(w) > 3):
+        return True
+    if any(_mentions(noun, c) for c in table.columns):
+        return True
+    return _value_hits(noun, table) > 0
+
+
 def _implied_measure(q: str, numeric: list[str]) -> str | None:
     for pattern, hints in _MEASURE_SYNONYMS.items():
         if re.search(pattern, q):
@@ -419,7 +450,7 @@ def heuristic_plan(question: str, tables: list[Table]) -> tuple[QueryPlan, Table
     if metric is None and not _WHICH_MOST.search(q):
         return None
     # "how many ... total" is still a count
-    if metric in ("sum",) and re.search(r"\b(how many|number of)\b", q):
+    if metric in ("sum",) and re.search(r"\b(how many|the number of)\b", q):
         metric = "count"
 
     best: tuple[float, Table] | None = None
@@ -429,12 +460,19 @@ def heuristic_plan(question: str, tables: list[Table]) -> tuple[QueryPlan, Table
         if any(w in q for w in re.split(r"[\s_\-]+", stem) if len(w) > 3):
             score += 3
         score += _value_hits(q, t) * 1.5
+        if _implied_measure(q, _numeric_columns(t)):
+            score += 2
         if best is None or score > best[0]:
             best = (score, t)
-    if best is None or (best[0] == 0 and len(tables) > 1):
+    # the question has to mention something about the table (a column, a value,
+    # or the file name), otherwise "how many days of leave do I get" would be
+    # answered with a row count of whatever sheet happens to be uploaded
+    if best is None or best[0] == 0:
         return None
     table = best[1]
     numeric = _numeric_columns(table)
+    if metric == "count" and not _counts_rows_of(q, table):
+        return None
 
     # "which department has the most employees" -> count grouped by department, top 1
     m = re.search(r"\b(?:which|what)\s+([a-z0-9 _\-]+?)\s+(?:has|have|had)\s+the\s+(most|fewest|least)\b", q)

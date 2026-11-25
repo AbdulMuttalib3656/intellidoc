@@ -61,6 +61,31 @@ def test_count_by_group(client, admin, upload):
     assert "| Sales | 2 |" in msg["content"]
 
 
+def test_phone_number_of_is_a_lookup_not_a_count(client, admin, upload):
+    # regression: "number of" in "phone number of" used to trigger a row count
+    upload(admin, "employees.csv", EMPLOYEES_CSV.encode())
+    msg = ask(client, admin, "What is the phone number of Arjun Rao?")["message"]
+    assert msg["answer_mode"] == "rag"
+    assert "91234 56789" in msg["content"]
+
+
+def test_unrelated_how_many_question_is_not_counted_against_a_sheet(client, admin, upload):
+    # regression: "how many days of leave" was answered with the employee sheet's row count
+    upload(admin, "employees.csv", EMPLOYEES_CSV.encode())
+    upload(admin, "handbook.pdf", make_pdf(POLICY_TEXT))
+    msg = ask(client, admin, "How many days of annual leave do employees get?")["message"]
+    assert msg["answer_mode"] == "rag"
+    assert msg["sources"][0]["source_location"] == "Page 1"
+
+
+def test_only_cited_sources_are_kept():
+    from app.services.chat_pipeline import cited_sources
+
+    sources = [{"index": i} for i in (1, 2, 3)]
+    assert [s["index"] for s in cited_sources("Phone is 123 [2].", sources)] == [2]
+    assert len(cited_sources("no citations here", sources)) == 3
+
+
 def test_pdf_passage_retrieval(client, admin, upload):
     upload(admin, "handbook.pdf", make_pdf(POLICY_TEXT))
     msg = ask(client, admin, "How many days of annual leave do employees get?")["message"]

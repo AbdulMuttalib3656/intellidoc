@@ -8,6 +8,7 @@ One chat turn, end to end. Shared by the JSON and the streaming endpoints.
 """
 from __future__ import annotations
 
+import re
 import time
 import uuid
 from collections.abc import Iterator
@@ -151,7 +152,19 @@ class TurnAnswer:
         yield from self._stream
 
 
+_CITATION = re.compile(r"\[(\d{1,2})\]")
+
+
+def cited_sources(answer_text: str, sources: list[dict]) -> list[dict]:
+    """Keep only the sources the answer actually cites (numbers unchanged).
+    If it cites nothing, keep them all rather than show none."""
+    cited = {int(n) for n in _CITATION.findall(answer_text)}
+    kept = [s for s in sources if s["index"] in cited]
+    return kept or sources
+
+
 def finish_turn(db: Session, turn: Turn, answer_text: str, mode: str) -> ChatMessage:
+    turn.sources = cited_sources(answer_text, turn.sources)
     msg = ChatMessage(
         session_id=turn.session.id,
         role="assistant",
