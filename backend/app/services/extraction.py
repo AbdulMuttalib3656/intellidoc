@@ -1,15 +1,13 @@
 """
-Document extraction service.
+Turns an uploaded file into a list of ExtractedUnits (future DocumentChunks).
 
-Converts raw uploaded files into a list of "extracted units" — each one will
-become a DocumentChunk row. For spreadsheets/CSV, one unit = one data row
-(plus a structured dict of column -> value, which is what powers exact-field
-search like "find phone number for employee E1023"). For PDFs, one unit =
-one paragraph-ish text block per page (via PyMuPDF), so long documents don't
-become a single giant unsearchable blob.
+Spreadsheets: one unit per data row, with the row kept as a column->value
+dict so exact lookups and the table query engine don't depend on embeddings.
+PDFs: paragraphs are packed into passages of roughly PDF_TARGET_CHARS, never
+crossing a page boundary, so every citation points at a single page.
 """
+import re
 from dataclasses import dataclass, field
-from pathlib import Path
 
 import fitz  # PyMuPDF
 import pandas as pd
@@ -18,12 +16,18 @@ from app.core.logging_config import get_logger
 
 logger = get_logger(__name__)
 
+PDF_TARGET_CHARS = 900
+PDF_MIN_CHARS = 200
+_CSV_ENCODINGS = ("utf-8-sig", "cp1252", "latin-1")
+_SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+")
+
 
 @dataclass
 class ExtractedUnit:
-    content: str  # human/LLM-readable text representation
-    row_data: dict = field(default_factory=dict)  # structured fields, empty for PDF text
-    source_location: str = ""  # e.g. "Sheet1, row 5" or "Page 3"
+    content: str
+    row_data: dict = field(default_factory=dict)
+    source_location: str = ""
+    sheet_name: str | None = None
 
 
 @dataclass
@@ -36,91 +40,160 @@ class ExtractionError(Exception):
     pass
 
 
+def _clean_cell(value) -> str | None:
+    if value is None:
+        return None
+    if isinstance(value, float) and pd.isna(value):
+        return None
+    text = str(value).strip()
+    # Excel hands back whole numbers as "42.0" when the column has blanks
+    if re.fullmatch(r"-?\d+\.0", text):
+        text = text[:-2]
+    return text or None
+
+
 def _row_to_text(row: dict) -> str:
-    """Render a spreadsheet row as 'Column: value' lines — readable by both
-    humans (citations) and the LLM (context), and greppable for exact search."""
-    parts = []
-    for key, value in row.items():
-        if value is None or (isinstance(value, float) and pd.isna(value)):
-            continue
-        parts.append(f"{key}: {value}")
-    return "\n".join(parts)
+    return "\n".join(f"{k}: {v}" for k, v in row.items())
+
+
+def _read_csv(path: str) -> pd.DataFrame:
+    last_error: Exception | None = None
+    for enc in _CSV_ENCODINGS:
+        try:
+            return pd.read_csv(path, dtype=str, keep_default_na=False, na_values=[""], encoding=enc, sep=None, engine="python")
+        except UnicodeDecodeError as exc:
+            last_error = exc
+    raise ExtractionError(f"Could not decode CSV file: {last_error}")
+
+
+def _dedupe_columns(columns) -> list[str]:
+    seen: dict[str, int] = {}
+    out = []
+    for i, col in enumerate(columns):
+        name = str(col).strip()
+        if not name or name.lower().startswith("unnamed:"):
+            name = f"Column {i + 1}"
+        if name in seen:
+            seen[name] += 1
+            name = f"{name} ({seen[name]})"
+        else:
+            seen[name] = 1
+        out.append(name)
+    return out
 
 
 def extract_spreadsheet(path: str, file_type: str) -> ExtractionResult:
-    """Extract every sheet (xlsx/xls) or the single table (csv) into row units."""
-    units: list[ExtractedUnit] = []
-    sheet_metadata: dict = {}
-
     try:
         if file_type == "csv":
-            df = pd.read_csv(path, dtype=str, keep_default_na=False, na_values=[""])
-            sheets = {"Sheet1": df}
+            sheets = {"Sheet1": _read_csv(path)}
         else:
             sheets = pd.read_excel(path, sheet_name=None, dtype=str, keep_default_na=False, na_values=[""])
-    except Exception as exc:  # noqa: BLE001 - we re-raise as our own error type
+    except ExtractionError:
+        raise
+    except Exception as exc:  # noqa: BLE001
         raise ExtractionError(f"Failed to parse spreadsheet: {exc}") from exc
 
+    units: list[ExtractedUnit] = []
+    sheet_meta: dict = {}
+
     for sheet_name, df in sheets.items():
-        df = df.dropna(axis=0, how="all")  # drop fully-empty rows
-        df.columns = [str(c).strip() for c in df.columns]
-        sheet_metadata[sheet_name] = {"rows": int(len(df)), "columns": list(df.columns)}
+        df = df.dropna(axis=0, how="all").dropna(axis=1, how="all")
+        df.columns = _dedupe_columns(df.columns)
+        sheet_meta[sheet_name] = {"rows": int(len(df)), "columns": list(df.columns)}
 
         for row_idx, row in df.iterrows():
-            row_dict = {col: (None if pd.isna(val) else str(val).strip()) for col, val in row.items()}
-            row_dict = {k: v for k, v in row_dict.items() if v not in (None, "")}
+            row_dict = {}
+            for col, val in row.items():
+                cleaned = _clean_cell(val)
+                if cleaned is not None:
+                    row_dict[col] = cleaned
             if not row_dict:
                 continue
-            text = _row_to_text(row_dict)
-            # Excel rows are 1-indexed + header row, so +2 gives the spreadsheet row number
-            location = f"{sheet_name}, row {row_idx + 2}" if file_type != "csv" else f"row {row_idx + 2}"
-            units.append(ExtractedUnit(content=text, row_data=row_dict, source_location=location))
+            # +2: pandas is 0-indexed and row 1 is the header
+            loc = f"row {row_idx + 2}" if file_type == "csv" else f"{sheet_name}, row {row_idx + 2}"
+            units.append(
+                ExtractedUnit(content=_row_to_text(row_dict), row_data=row_dict, source_location=loc, sheet_name=str(sheet_name))
+            )
 
-    metadata = {"sheets": sheet_metadata, "total_rows": sum(s["rows"] for s in sheet_metadata.values())}
-    return ExtractionResult(units=units, metadata=metadata)
+    return ExtractionResult(
+        units=units,
+        metadata={"sheets": sheet_meta, "total_rows": sum(s["rows"] for s in sheet_meta.values())},
+    )
+
+
+def _split_long(text: str, limit: int) -> list[str]:
+    """Split an oversized paragraph on sentence boundaries."""
+    if len(text) <= limit:
+        return [text]
+    parts, buf = [], ""
+    for sentence in _SENTENCE_SPLIT.split(text):
+        if buf and len(buf) + len(sentence) + 1 > limit:
+            parts.append(buf)
+            buf = sentence
+        else:
+            buf = f"{buf} {sentence}".strip()
+    if buf:
+        parts.append(buf)
+    # a single sentence longer than the limit: hard wrap
+    out = []
+    for p in parts:
+        if len(p) > limit * 1.5:
+            out.extend(p[i : i + limit] for i in range(0, len(p), limit))
+        else:
+            out.append(p)
+    return out
+
+
+def pack_paragraphs(text: str, target: int = PDF_TARGET_CHARS, minimum: int = PDF_MIN_CHARS) -> list[str]:
+    paragraphs = [re.sub(r"[ \t]*\n[ \t]*", " ", p).strip() for p in re.split(r"\n\s*\n", text)]
+    pieces: list[str] = []
+    for p in paragraphs:
+        if p:
+            pieces.extend(_split_long(p, target))
+
+    passages: list[str] = []
+    buf = ""
+    for piece in pieces:
+        if buf and len(buf) + len(piece) + 2 > target and len(buf) >= minimum:
+            passages.append(buf)
+            buf = piece
+        else:
+            buf = f"{buf}\n\n{piece}" if buf else piece
+    if buf:
+        if passages and len(buf) < minimum // 2:
+            passages[-1] = f"{passages[-1]}\n\n{buf}"
+        else:
+            passages.append(buf)
+    return passages
 
 
 def extract_pdf(path: str) -> ExtractionResult:
-    """Extract text per page using PyMuPDF, splitting long pages into paragraph
-    chunks so retrieval granularity stays reasonable."""
     units: list[ExtractedUnit] = []
-    page_count = 0
-
     try:
-        doc = fitz.open(path)
-        page_count = doc.page_count
-        for page_index in range(page_count):
-            page = doc.load_page(page_index)
-            text = page.get_text("text") or ""
-            text = text.strip()
-            if not text:
-                continue
-
-            # Split on blank lines into paragraph-like blocks; merge very short
-            # fragments so we don't create noise-chunks of a single word.
-            raw_blocks = [b.strip() for b in text.split("\n\n") if b.strip()]
-            blocks: list[str] = []
-            buffer = ""
-            for block in raw_blocks:
-                buffer = f"{buffer}\n\n{block}".strip() if buffer else block
-                if len(buffer) >= 200:
-                    blocks.append(buffer)
-                    buffer = ""
-            if buffer:
-                blocks.append(buffer)
-            if not blocks:
-                blocks = [text]
-
-            for block in blocks:
-                units.append(
-                    ExtractedUnit(content=block, row_data={}, source_location=f"Page {page_index + 1}")
-                )
-        doc.close()
+        with fitz.open(path) as doc:
+            if doc.needs_pass:
+                raise ExtractionError("This PDF is password protected.")
+            page_count = doc.page_count
+            empty_pages = 0
+            for page_index in range(page_count):
+                text = (doc.load_page(page_index).get_text("text") or "").strip()
+                if not text:
+                    empty_pages += 1
+                    continue
+                for passage in pack_paragraphs(text):
+                    units.append(ExtractedUnit(content=passage, source_location=f"Page {page_index + 1}"))
+    except ExtractionError:
+        raise
     except Exception as exc:  # noqa: BLE001
         raise ExtractionError(f"Failed to parse PDF: {exc}") from exc
 
-    metadata = {"page_count": page_count, "total_chunks": len(units)}
-    return ExtractionResult(units=units, metadata=metadata)
+    if not units and page_count:
+        raise ExtractionError("No selectable text found - this looks like a scanned PDF (OCR isn't supported yet).")
+
+    return ExtractionResult(
+        units=units,
+        metadata={"page_count": page_count, "empty_pages": empty_pages, "total_chunks": len(units)},
+    )
 
 
 def extract_document(path: str, file_type: str) -> ExtractionResult:
