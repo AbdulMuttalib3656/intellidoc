@@ -1,140 +1,173 @@
 """
 Chat endpoints.
 
-POST /chat/messages is the core RAG pipeline:
-  1. Load or create the session.
-  2. Resolve follow-up context (pronouns -> last known entity).
-  3. Retrieve relevant chunks (structured + vector search).
-  4. Generate a grounded answer with Gemini (or return "no match" directly).
-  5. Persist both messages, update session context + title, return sources.
+POST /chat/messages         - ask a question, get the full answer as JSON
+POST /chat/messages/stream  - same, streamed as server-sent events:
+                                event: meta   {session_id, sources, mode}
+                                event: token  {text}          (repeated)
+                                event: done   {message}
+                                event: error  {detail}
 """
+import json
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.responses import PlainTextResponse, StreamingResponse
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
-from app.db.session import get_db
+from app.core.config import settings
+from app.core.logging_config import get_logger
+from app.db.session import SessionLocal, get_db
 from app.models.chat import ChatMessage, ChatSession
 from app.models.user import User
 from app.schemas.chat import (
+    ChatMessageOut,
     ChatSessionDetailOut,
     ChatSessionListResponse,
     ChatSessionOut,
+    ChatSessionUpdate,
+    FeedbackRequest,
     SendMessageRequest,
     SendMessageResponse,
-    SourceReference,
 )
-from app.services import context_resolver, llm, retrieval
-from app.utils.rate_limiter import RateLimiter, get_client_key
+from app.services import chat_pipeline
+from app.utils.rate_limiter import RateLimiter
 
 router = APIRouter(prefix="/chat", tags=["chat"])
+logger = get_logger(__name__)
 
-_chat_limiter = RateLimiter(max_requests=30, window_seconds=60)
+chat_limiter = RateLimiter(max_requests=settings.RATE_LIMIT_PER_MINUTE, window_seconds=60)
 
 
-def _make_title(message: str) -> str:
-    cleaned = message.strip().replace("\n", " ")
-    return (cleaned[:60] + "...") if len(cleaned) > 60 else cleaned
+def _own_session(db: Session, session_id: uuid.UUID, user: User) -> ChatSession:
+    session = db.get(ChatSession, session_id)
+    if session is None or session.user_id != user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found.")
+    return session
 
 
 @router.post("/messages", response_model=SendMessageResponse)
-def send_message(
-    payload: SendMessageRequest,
-    request: Request,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+def send_message(payload: SendMessageRequest, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    chat_limiter.check(str(current_user.id))
+    turn = chat_pipeline.begin_turn(db, current_user, payload.message, payload.session_id, payload.document_ids)
+    answer = chat_pipeline.TurnAnswer(turn)
+    text = "".join(answer)
+    msg = chat_pipeline.finish_turn(db, turn, text, answer.mode)
+    return SendMessageResponse(session_id=turn.session.id, message=ChatMessageOut.model_validate(msg))
+
+
+def _sse(event: str, data: dict) -> str:
+    return f"event: {event}\ndata: {json.dumps(data, default=str, ensure_ascii=False)}\n\n"
+
+
+@router.post("/messages/stream")
+def stream_message(payload: SendMessageRequest, current_user: User = Depends(get_current_user)):
+    chat_limiter.check(str(current_user.id))
+
+    # The request-scoped session is closed before a streamed body finishes,
+    # so the stream gets a session of its own.
+    db = SessionLocal()
+    try:
+        user = db.get(User, current_user.id)
+        turn = chat_pipeline.begin_turn(db, user, payload.message, payload.session_id, payload.document_ids)
+        db.commit()  # the question is saved even if the client goes away mid-answer
+    except Exception:
+        db.rollback()
+        db.close()
+        raise
+
+    def events():
+        try:
+            yield _sse(
+                "meta",
+                {"session_id": str(turn.session.id), "title": turn.session.title, "mode": turn.mode, "sources": turn.sources},
+            )
+            answer = chat_pipeline.TurnAnswer(turn)
+            parts: list[str] = []
+            for piece in answer:
+                parts.append(piece)
+                yield _sse("token", {"text": piece})
+            msg = chat_pipeline.finish_turn(db, turn, "".join(parts), answer.mode)
+            yield _sse("done", {"message": ChatMessageOut.model_validate(msg).model_dump(mode="json")})
+        except Exception:  # noqa: BLE001
+            logger.exception("streaming answer failed")
+            db.rollback()
+            yield _sse("error", {"detail": "Something went wrong while answering. Please try again."})
+        finally:
+            db.close()
+
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@router.post("/messages/{message_id}/feedback", response_model=ChatMessageOut)
+def message_feedback(
+    message_id: uuid.UUID, payload: FeedbackRequest, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)
 ):
-    _chat_limiter.check(get_client_key(request))
-
-    if payload.session_id:
-        session = db.get(ChatSession, payload.session_id)
-        if session is None or session.user_id != current_user.id:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found.")
-    else:
-        session = ChatSession(user_id=current_user.id, title=_make_title(payload.message))
-        db.add(session)
-        db.flush()
-
-    # Persist the user's message as-is (we never alter what the user actually said)
-    user_message = ChatMessage(session_id=session.id, role="user", content=payload.message, source_chunk_ids=[])
-    db.add(user_message)
-    db.flush()
-
-    # Build conversation history for the LLM's reference-resolution context
-    history = [
-        {"role": m.role, "content": m.content}
-        for m in db.query(ChatMessage)
-        .filter(ChatMessage.session_id == session.id)
-        .order_by(ChatMessage.created_at.asc())
-        .all()
-    ]
-
-    # Resolve pronouns/follow-ups against the session's remembered subject
-    resolved_query = context_resolver.resolve_query(payload.message, session.context_state)
-
-    retrieved = retrieval.retrieve(db, resolved_query, limit=8)
-    answer_text = llm.generate_answer(
-        question=payload.message,
-        retrieved_chunks=retrieved,
-        conversation_history=history[:-1],  # exclude the message we just added; it's in the prompt already
-    )
-
-    source_chunk_ids = [str(c.chunk_id) for c in retrieved] if retrieved else []
-    assistant_message = ChatMessage(
-        session_id=session.id,
-        role="assistant",
-        content=answer_text,
-        source_chunk_ids=source_chunk_ids,
-    )
-    db.add(assistant_message)
-
-    # Update remembered subject for future follow-ups
-    top_row_data = retrieved[0].row_data if retrieved else None
-    session.context_state = context_resolver.update_context_state(
-        session.context_state, payload.message, top_row_data
-    )
-
+    msg = db.get(ChatMessage, message_id)
+    if msg is None or msg.role != "assistant" or msg.session.user_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Message not found.")
+    msg.feedback = payload.value or None
     db.commit()
-    db.refresh(assistant_message)
-
-    sources = [
-        SourceReference(
-            chunk_id=c.chunk_id,
-            document_filename=c.document_filename,
-            source_location=c.source_location,
-            snippet=c.content[:240],
-        )
-        for c in retrieved
-    ]
-
-    return SendMessageResponse(session_id=session.id, message=assistant_message, sources=sources)
+    return msg
 
 
 @router.get("/sessions", response_model=ChatSessionListResponse)
-def list_sessions(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    sessions = (
-        db.query(ChatSession)
-        .filter(ChatSession.user_id == current_user.id)
-        .order_by(ChatSession.updated_at.desc())
-        .all()
-    )
+def list_sessions(
+    q: str | None = None, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)
+):
+    query = db.query(ChatSession).filter(ChatSession.user_id == current_user.id)
+    if q:
+        escaped = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        query = query.filter(ChatSession.title.ilike(f"%{escaped}%", escape="\\"))
+    sessions = query.order_by(ChatSession.updated_at.desc()).limit(200).all()
     return ChatSessionListResponse(sessions=[ChatSessionOut.model_validate(s) for s in sessions])
 
 
 @router.get("/sessions/{session_id}", response_model=ChatSessionDetailOut)
 def get_session(session_id: uuid.UUID, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    session = db.get(ChatSession, session_id)
-    if session is None or session.user_id != current_user.id:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found.")
+    return _own_session(db, session_id, current_user)
+
+
+@router.patch("/sessions/{session_id}", response_model=ChatSessionOut)
+def rename_session(
+    session_id: uuid.UUID, payload: ChatSessionUpdate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)
+):
+    session = _own_session(db, session_id, current_user)
+    session.title = payload.title.strip()
+    db.commit()
     return session
+
+
+@router.get("/sessions/{session_id}/export", response_class=PlainTextResponse)
+def export_session(session_id: uuid.UUID, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    """The conversation as Markdown, with each answer's sources listed under it."""
+    session = _own_session(db, session_id, current_user)
+    lines = [f"# {session.title}", "", f"_Exported from {settings.APP_NAME}_", ""]
+    for m in session.messages:
+        if m.role == "user":
+            lines += [f"## Q: {m.content}", ""]
+            continue
+        lines += [m.content, ""]
+        if m.sources:
+            lines.append("**Sources**")
+            for s in m.sources:
+                lines.append(f"{s.get('index')}. {s.get('document_filename')} - {s.get('source_location')}")
+            lines.append("")
+    safe = "".join(c if c.isalnum() or c in "-_ " else "_" for c in session.title)[:60].strip() or "conversation"
+    return PlainTextResponse(
+        "\n".join(lines),
+        media_type="text/markdown; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{safe}.md"'},
+    )
 
 
 @router.delete("/sessions/{session_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_session(session_id: uuid.UUID, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    session = db.get(ChatSession, session_id)
-    if session is None or session.user_id != current_user.id:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found.")
+    session = _own_session(db, session_id, current_user)
     db.delete(session)
     db.commit()
-    return None

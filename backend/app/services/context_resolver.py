@@ -84,50 +84,59 @@ def extract_subject_name(message: str) -> str | None:
     return None
 
 
+# "her" is possessive before a noun ("her email") and an object otherwise ("about her")
+_POSSESSIVE = re.compile(r"\b(?:his|hers|their|its)\b|\bher\b(?=\s+\w)", re.IGNORECASE)
+_OBJECT = re.compile(r"\b(he|she|him|her|they|them|it)\b", re.IGNORECASE)
+
+
 def resolve_query(message: str, context_state: dict) -> str:
-    """Rewrite a follow-up message to include the last known subject, if any.
-    If the message already names its own subject, or there's no prior
-    context, return it unchanged."""
+    """Rewrite a follow-up so it names the last known subject.
+
+    "What is his phone number?" + {"entity_name": "Ravi Kumar"}
+        -> "What is Ravi Kumar's phone number?"
+    Messages that name their own (different) subject are left alone.
+    """
     last_entity = context_state.get("entity_name") if context_state else None
     if not last_entity:
         return message
 
     own_subject = extract_subject_name(message)
     if own_subject and own_subject.lower() != last_entity.lower():
-        # The user named someone/something new — don't override it.
         return message
 
     if message_needs_context(message) or not own_subject:
-        # Substitute pronouns with the known entity name, or simply append
-        # context if the message has no subject at all (e.g. "phone number?")
-        rewritten = message
-        for pattern in _FOLLOWUP_PATTERNS[:1]:
-            rewritten = pattern.sub(last_entity, rewritten)
+        rewritten = _POSSESSIVE.sub(f"{last_entity}'s", message)
+        rewritten = _OBJECT.sub(last_entity, rewritten)
         if rewritten == message and not own_subject:
-            rewritten = f"{message} (regarding {last_entity})"
+            rewritten = f"{message} ({last_entity})"
         return rewritten
 
     return message
 
 
+def _name_from_record(row: dict) -> str | None:
+    if not row:
+        return None
+    lowered = {str(k).strip().lower().replace("_", " "): v for k, v in row.items() if v}
+    for key in ("name", "full name", "employee name", "customer name", "client name", "student name", "contact name"):
+        if key in lowered:
+            return str(lowered[key]).strip()
+    first = lowered.get("first name")
+    last = lowered.get("last name") or lowered.get("surname")
+    if first:
+        return f"{first} {last}".strip() if last else str(first).strip()
+    for key, value in lowered.items():
+        if key.endswith(" name") and isinstance(value, str) and len(value.split()) <= 4:
+            return value.strip()
+    return None
+
+
 def update_context_state(context_state: dict, message: str, top_chunk_row_data: dict | None) -> dict:
-    """After answering, update the session's remembered subject. We prefer a
-    name found in the structured record (most reliable), falling back to a
-    proper noun detected in the user's own message."""
+    """Remember the subject of this turn: prefer a name from the matched
+    record, fall back to a proper noun in the user's message."""
     new_state = dict(context_state or {})
-
-    candidate_name = None
-    if top_chunk_row_data:
-        for key in ("Name", "Full Name", "Customer Name", "Employee Name", "name"):
-            if key in top_chunk_row_data and top_chunk_row_data[key]:
-                candidate_name = str(top_chunk_row_data[key]).strip()
-                break
-
-    if not candidate_name:
-        candidate_name = extract_subject_name(message)
-
-    if candidate_name:
-        new_state["entity_name"] = candidate_name
+    candidate = _name_from_record(top_chunk_row_data or {}) or extract_subject_name(message)
+    if candidate:
+        new_state["entity_name"] = candidate
         new_state["last_record"] = top_chunk_row_data or {}
-
     return new_state
