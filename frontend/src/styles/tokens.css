@@ -1,0 +1,80 @@
+/*
+ * Design tokens.
+ * Warm paper + ink, one accent. Mono type is reserved for values that came
+ * out of a document (cells, IDs, citations) so "quoted data" reads differently
+ * from prose the assistant wrote.
+ */
+:root {
+  --font-sans: "Public Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+
+  --text-xs: 11.5px;
+  --text-sm: 13px;
+  --text-md: 14px;
+  --text-lg: 16px;
+  --text-xl: 20px;
+  --text-2xl: 26px;
+
+  --r-sm: 4px;
+  --r-md: 6px;
+  --r-lg: 10px;
+
+  --rail-w: 264px;
+  --drawer-w: 420px;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+
+  color-scheme: light;
+  --paper: #f6f5f1;
+  --surface: #ffffff;
+  --sunken: #eeece5;
+  --hover: #ebe8df;
+  --line: #e2dfd5;
+  --line-strong: #cbc7ba;
+  --ink: #1d1c19;
+  --ink-2: #55524a;
+  --ink-3: #85817a;
+  --ink-inverse: #fbfaf7;
+
+  --accent: #b9440f;
+  --accent-strong: #9a3509;
+  --accent-soft: rgba(185, 68, 15, 0.09);
+  --accent-line: rgba(185, 68, 15, 0.35);
+
+  --good: #2c7a4b;
+  --good-soft: rgba(44, 122, 75, 0.1);
+  --warn: #a8670d;
+  --warn-soft: rgba(168, 103, 13, 0.11);
+  --bad: #b3261e;
+  --bad-soft: rgba(179, 38, 30, 0.09);
+
+  --shadow-pop: 0 1px 2px rgba(29, 28, 25, 0.06), 0 8px 24px rgba(29, 28, 25, 0.1);
+  --focus: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent-line);
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #141311;
+  --surface: #1b1a17;
+  --sunken: #100f0d;
+  --hover: #24221f;
+  --line: #2b2925;
+  --line-strong: #3d3a34;
+  --ink: #ecebe5;
+  --ink-2: #aaa69c;
+  --ink-3: #78746c;
+  --ink-inverse: #141311;
+
+  --accent: #ee8a4f;
+  --accent-strong: #f5a273;
+  --accent-soft: rgba(238, 138, 79, 0.12);
+  --accent-line: rgba(238, 138, 79, 0.4);
+
+  --good: #5fbf85;
+  --good-soft: rgba(95, 191, 133, 0.12);
+  --warn: #e0a34a;
+  --warn-soft: rgba(224, 163, 74, 0.13);
+  --bad: #f07167;
+  --bad-soft: rgba(240, 113, 103, 0.12);
+
+  --shadow-pop: 0 1px 2px rgba(0, 0, 0, 0.4), 0 12px 32px rgba(0, 0, 0, 0.5);
+}
