@@ -1,165 +1,54 @@
-# Deployment Guide
+# Deployment
 
-This deploys the backend (FastAPI + Postgres) on **Render** (free tier) and
-the frontend (React/Vite) on **Vercel** (free tier), using **Google Gemini's
-free tier** for AI — no paid services required.
+The API is a single container (FastAPI + embedded Chroma + the embedding model) that needs PostgreSQL and a
+persistent disk for uploads and vectors. The frontend is a static build.
 
----
-
-## 0. Prerequisites
-
-- A GitHub repo containing this project (push `backend/` and `frontend/` as-is).
-- A free [Render](https://render.com) account.
-- A free [Vercel](https://vercel.com) account.
-- A free Gemini API key: https://aistudio.google.com/app/apikey
-
----
-
-## 1. Deploy the database + backend on Render
-
-### Option A — using `render.yaml` (recommended, one-click-ish)
-
-1. Push this repo to GitHub.
-2. In the Render dashboard: **New > Blueprint**, point it at your repo. Render
-   reads `backend/render.yaml` and provisions:
-   - A free Postgres database (`edia-postgres`)
-   - A free web service (`edia-backend`) with a 1GB persistent disk mounted
-     at `/var/data` (for uploaded files + the Chroma vector store, so they
-     survive restarts/deploys)
-3. Render will prompt you for the env vars marked `sync: false`:
-   - `GEMINI_API_KEY` — paste your key from AI Studio
-   - `CORS_ORIGINS` — leave as `http://localhost:5173` for now; you'll update
-     this after deploying the frontend (step 3)
-4. Click **Apply**. Render builds the image, runs `alembic upgrade head`
-   (creates all tables), then starts the API.
-5. Once live, note your backend URL, e.g. `https://edia-backend.onrender.com`.
-   Check `https://edia-backend.onrender.com/api/health` returns `{"status":"ok"}`.
-
-### Option B — manual setup (if you prefer not to use render.yaml)
-
-1. **New > PostgreSQL** → name it, free plan, same region you'll use for the
-   web service. Copy the **Internal Database URL**.
-2. **New > Web Service** → connect your repo, set:
-   - Root directory: `backend`
-   - Build command: `pip install -r requirements.txt && alembic upgrade head`
-   - Start command: `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
-3. Add a **Disk** (Settings → Disks): mount path `/var/data`, 1GB, free tier.
-4. Add environment variables (see `.env.example` for the full list):
-   - `DATABASE_URL` = the Internal Database URL, **but change the scheme**
-     from `postgres://` to `postgresql+psycopg2://`
-   - `SECRET_KEY` = a long random string (`python -c "import secrets; print(secrets.token_urlsafe(48))"`)
-   - `GEMINI_API_KEY` = your key
-   - `UPLOAD_DIR` = `/var/data/uploads`
-   - `CHROMA_PERSIST_DIR` = `/var/data/chroma_store`
-   - `ENVIRONMENT` = `production`, `DEBUG` = `false`
-   - `CORS_ORIGINS` = (set after step 3 below)
-5. Deploy.
-
-> **Why a persistent disk matters**: Render's free web services use an
-> ephemeral filesystem — anything written outside a mounted disk is lost on
-> every restart/deploy. Uploaded files and the Chroma vector index must live
-> on the disk, not the default container filesystem.
-
-> **Free tier cold starts**: Render's free web services spin down after 15
-> minutes of inactivity and take ~30-50 seconds to wake up on the next
-> request. This is expected and fine for an MVP/demo; upgrade to a paid plan
-> to avoid it in real production use.
-
----
-
-## 2. Deploy the frontend on Vercel
-
-1. In Vercel: **Add New > Project**, import the same GitHub repo.
-2. Set **Root Directory** to `frontend`.
-3. Framework preset: Vite (auto-detected). Build command `npm run build`,
-   output directory `dist` (defaults are fine).
-4. Add environment variable:
-   - `VITE_API_BASE_URL` = your Render backend URL from step 1 (no trailing
-     slash), e.g. `https://edia-backend.onrender.com`
-5. Deploy. Note your frontend URL, e.g. `https://edia.vercel.app`.
-
----
-
-## 3. Connect the two: update CORS
-
-Go back to Render → your backend service → Environment → update:
-```
-CORS_ORIGINS=https://edia.vercel.app
-```
-(comma-separate multiple origins if you also test from `localhost:5173`).
-Save — Render redeploys automatically.
-
----
-
-## 4. Create your first admin account
-
-The API has a one-time bootstrap endpoint that only works while the `users`
-table is empty:
+## Option 1: one machine with Docker Compose
 
 ```bash
-curl -X POST https://edia-backend.onrender.com/api/v1/auth/bootstrap-admin \
-  -H "Content-Type: application/json" \
-  -d '{
-        "email": "admin@yourcompany.com",
-        "full_name": "Admin User",
-        "password": "ChooseAStrongPassword1",
-        "role": "admin"
-      }'
+git clone <repo> && cd intellidoc
+cat > .env <<EOF
+SECRET_KEY=$(python -c "import secrets; print(secrets.token_urlsafe(48))")
+GEMINI_API_KEY=            # optional
+EOF
+docker compose up -d --build
 ```
 
-Or visit `https://edia.vercel.app/setup` in the browser, which calls the same
-endpoint through the UI.
+The frontend is on port 5173 and the API on 8000. Put a reverse proxy with TLS (Caddy, nginx) in front, then set
+`CORS_ORIGINS` and rebuild the frontend with `VITE_API_BASE_URL` pointing at your public API URL.
 
-After this, sign in at `/login`, and use the **Admin panel** (shield icon in
-the sidebar) to create accounts for employees.
+## Option 2: Render (API + Postgres) and Vercel (frontend)
 
----
+1. **Render:** New → Blueprint, point it at the repo; it reads `backend/render.yaml`. It creates the Postgres
+   database and a Docker web service with a 1 GB disk at `/var/data`. A persistent disk needs a paid instance type;
+   on the free type, uploads and vectors disappear on every deploy.
+2. Set `CORS_ORIGINS` (your Vercel URL) and optionally `GEMINI_API_KEY` in the Render dashboard.
+   `SECRET_KEY` is generated. Migrations run automatically on container start.
+3. **Vercel:** import the repo, set the root directory to `frontend`, and add
+   `VITE_API_BASE_URL=https://<your-render-service>.onrender.com`. `vercel.json` already rewrites routes to
+   `index.html`.
+4. Open the Vercel URL. The first visit goes to `/setup` to create the admin account.
 
-## 5. Smoke test
+## Environment variables
 
-1. Sign in.
-2. Click **Upload documents**, drop in a sample `.xlsx`/`.csv`/`.pdf`.
-3. Wait for status to flip from "Processing…" to "Ready" (usually a few
-   seconds for small files; the first request after a cold start also pays
-   the one-time cost of loading the local embedding model).
-4. Ask: `Show details of <a name from your file>`, then a follow-up like
-   `What is his/her phone number?`
+See `backend/.env.example` for all of them. The ones that matter in production:
 
----
+| variable | |
+|---|---|
+| `ENVIRONMENT=production` | refuses to start with a `SECRET_KEY` shorter than 32 characters |
+| `SECRET_KEY` | signs JWTs; rotating it signs everyone out |
+| `DATABASE_URL` | `postgres://` URLs are accepted |
+| `CORS_ORIGINS` | comma-separated frontend origins |
+| `TRUST_PROXY_HEADERS=true` | only behind a proxy you control, so rate limiting sees real client IPs |
+| `UPLOAD_DIR`, `CHROMA_PERSIST_DIR` | must be on the persistent disk |
+| `GEMINI_API_KEY` | optional |
 
-## Local development (no deployment)
+## Operational notes
 
-```bash
-# Backend
-cd backend
-python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-cp .env.example .env                                 # fill in SECRET_KEY, DATABASE_URL, GEMINI_API_KEY
-# Local Postgres: createdb edia  (or use Docker: docker run -p 5432:5432 -e POSTGRES_PASSWORD=postgres postgres:16)
-alembic upgrade head
-uvicorn app.main:app --reload
-
-# Frontend (new terminal)
-cd frontend
-npm install
-cp .env.example .env.local                           # VITE_API_BASE_URL=http://localhost:8000
-npm run dev
-```
-Visit `http://localhost:5173/setup` to create the first admin account, then
-`http://localhost:5173/login`.
-
----
-
-## Cost summary (all free tier)
-
-| Service              | Plan        | Limits to be aware of                              |
-|-----------------------|-------------|------------------------------------------------------|
-| Render Postgres       | Free        | 1GB storage, expires after 90 days of inactivity*    |
-| Render Web Service    | Free        | Spins down after 15 min idle, 750 hrs/month          |
-| Vercel                | Hobby       | Generous bandwidth/build minutes for personal/small projects |
-| Google Gemini API     | Free tier   | Per-minute/per-day request quotas (see Google AI Studio for current limits) |
-| Local embeddings      | $0          | Runs on the Render instance's CPU, no external calls |
-
-\* Render free Postgres databases are deleted after a period of inactivity —
-check Render's current policy before relying on this for anything beyond a
-demo/MVP.
+- **Restarts:** documents that were mid-processing are marked failed on startup with a "re-process" hint instead
+  of spinning forever.
+- **Scaling:** the rate limiter and Chroma are in-process, so run a single API instance. To scale out, move rate
+  limiting to Redis and Chroma to its server mode (or pgvector).
+- **Backups:** back up Postgres and the disk together. If only Postgres survives, re-process documents to rebuild
+  the vectors.
+- **Health:** `GET /api/health` returns 503 when the database is unreachable, suitable for load balancer checks.

@@ -8,3 +8,6 @@ venv/
 dist/
 .DS_Store
 *.log
+.ruff_cache/
+.pytest_cache/
+coverage/
