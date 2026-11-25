@@ -27,23 +27,20 @@ search/rename/export, thumbs up/down feedback, an admin usage dashboard, user ma
 Measured with a reproducible benchmark ([`backend/eval`](backend/eval/README.md)) on a 2,000-row employee CSV plus a
 12-page policy handbook, using **held-out questions that were not used for any tuning**:
 
-| | original version | vector search only | **Intellidoc** |
-|---|---:|---:|---:|
-| Recall@1 (184 answerable questions) | 48.9% | 48.9% | **98.9%** |
-| Recall@5 | 52.7% | 52.7% | **99.5%** |
-| Exact ID lookups | 0% | 0% | **100%** |
-| Misspelled names | 23.3% | 23.3% | **93.3%** |
-| Off-topic questions correctly refused | 0% | 0% | **100%** |
-| Answerable questions wrongly refused | 0% | 0% | **0%** |
-| Retrieval latency, median (4-thread laptop CPU) | 78 ms | 41 ms | 125 ms |
+| | vector search (typical RAG baseline) | **Intellidoc** |
+|---|---:|---:|
+| Recall@1 (184 answerable questions) | 48.9% | **98.9%** |
+| Recall@5 | 52.7% | **99.5%** |
+| Exact ID lookups | 0% | **100%** |
+| Misspelled names | 23.3% | **93.3%** |
+| Off-topic questions correctly refused | 0% | **100%** |
+| Answerable questions wrongly refused | 0% | **0%** |
+| Retrieval latency, median (4-thread laptop CPU) | 56 ms | 149 ms |
 
 Table engine (aggregate questions, ground truth computed in pandas): **100%** on 54 tuning questions and **71.4%** on
 21 held-out questions. All 15 held-out questions containing an aggregate word were correct; the 6 misses were
 phrasings with no aggregate word at all ("How big is the Legal team?"). It took over a non-aggregate question
 **0 times out of 570**.
-
-The "original version" column is the code this project started from: a single `ILIKE '%<whole question>%'`
-plus unfiltered top-8 vector hits.
 
 ## How it works
 

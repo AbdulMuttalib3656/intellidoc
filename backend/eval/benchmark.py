@@ -5,11 +5,9 @@ Retrieval + table-engine benchmark.
     DATABASE_URL=postgresql+psycopg2://user:pass@localhost:5432/intellidoc_eval \
         python -m eval.benchmark
 
-Compares three retrieval strategies on the same labelled questions:
-  v1_original  - the algorithm this project started with
-                 (ILIKE on the whole question + unfiltered top-8 vectors)
-  vector_only  - Chroma similarity, top-8
-  hybrid       - current retrieval (exact + full-text + vectors, RRF, relevance gate)
+Compares two retrieval strategies on the same labelled questions:
+  vector_only  - baseline: Chroma similarity, top-8 (a typical RAG setup)
+  hybrid       - Intellidoc retrieval (exact + full-text + typo-tolerant + vectors, RRF, relevance gate)
 
 Writes eval/results.json + eval/RESULTS.md (or *_holdout with --holdout).
 """
@@ -36,7 +34,7 @@ os.environ.setdefault("SECRET_KEY", "eval-only-secret-key-not-used-for-anything-
 
 from alembic import command  # noqa: E402
 from alembic.config import Config  # noqa: E402
-from sqlalchemy import String, func  # noqa: E402
+from sqlalchemy import func  # noqa: E402
 
 import app.models  # noqa: E402,F401
 from app.core.security import hash_password  # noqa: E402
@@ -54,26 +52,6 @@ TOP_K = 8
 
 
 # ------------------------------------------------------------------ systems
-
-
-def v1_original(db, query: str) -> list:
-    """Faithful copy of the starting implementation's ranking."""
-    like = f"%{query.strip()}%"
-    structured = (
-        db.query(DocumentChunk.id)
-        .filter((DocumentChunk.content.ilike(like)) | (DocumentChunk.row_data.cast(String).ilike(like)))
-        .limit(TOP_K)
-        .all()
-    )
-    scores = {r[0]: 1.0 for r in structured}
-    for h in query_similar(query, top_k=TOP_K):
-        import uuid
-
-        cid = uuid.UUID(h["metadata"]["chunk_id"])
-        s = 1.0 - (1.0 - h["similarity"]) / 2.0  # old code: 1 - distance/2
-        if s > scores.get(cid, -1):
-            scores[cid] = s
-    return [c for c, _ in sorted(scores.items(), key=lambda kv: kv[1], reverse=True)][:TOP_K]
 
 
 def vector_only(db, query: str) -> list:
@@ -168,7 +146,6 @@ def main():
     queries = make_queries(df, holdout=HOLDOUT)
     targets = target_matcher(db)
     systems = {
-        "v1_original": lambda q: v1_original(db, q),
         "vector_only": lambda q: vector_only(db, q),
         "hybrid": lambda q: hybrid(db, q, user),
     }
@@ -272,7 +249,7 @@ def main():
 
 def render_markdown(r: dict) -> str:
     s = r["systems"]
-    names = ["v1_original", "vector_only", "hybrid"]
+    names = ["vector_only", "hybrid"]
     lines = [
         "# Benchmark results" + (" - held-out questions" if r.get("holdout") else " - tuning questions"),
         "",

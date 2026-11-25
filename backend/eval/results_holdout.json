@@ -18,61 +18,6 @@
     "queries": 204
   },
   "systems": {
-    "v1_original": {
-      "overall": {
-        "n": 184,
-        "recall@1": 0.4891,
-        "recall@5": 0.5272,
-        "mrr": 0.5058,
-        "wrongly_rejected": 0.0
-      },
-      "by_category": {
-        "id_lookup": {
-          "n": 50,
-          "recall@1": 0.0,
-          "recall@5": 0.0,
-          "mrr": 0.0,
-          "wrongly_rejected": 0.0
-        },
-        "name_lookup": {
-          "n": 50,
-          "recall@1": 0.92,
-          "recall@5": 0.98,
-          "mrr": 0.95,
-          "wrongly_rejected": 0.0
-        },
-        "reverse_lookup": {
-          "n": 30,
-          "recall@1": 0.4333,
-          "recall@5": 0.4333,
-          "mrr": 0.4333,
-          "wrongly_rejected": 0.0
-        },
-        "typo_name": {
-          "n": 30,
-          "recall@1": 0.2333,
-          "recall@5": 0.3667,
-          "mrr": 0.2854,
-          "wrongly_rejected": 0.0
-        },
-        "policy": {
-          "n": 24,
-          "recall@1": 1.0,
-          "recall@5": 1.0,
-          "mrr": 1.0,
-          "wrongly_rejected": 0.0
-        },
-        "unanswerable": {
-          "n": 20,
-          "correctly_rejected": 0.0
-        }
-      },
-      "latency_ms": {
-        "p50": 56.0,
-        "p95": 87.6,
-        "mean": 59.4
-      }
-    },
     "vector_only": {
       "overall": {
         "n": 184,
@@ -123,9 +68,9 @@
         }
       },
       "latency_ms": {
-        "p50": 29.3,
-        "p95": 46.9,
-        "mean": 31.6
+        "p50": 56.5,
+        "p95": 177.7,
+        "mean": 78.6
       }
     },
     "hybrid": {
@@ -178,9 +123,9 @@
         }
       },
       "latency_ms": {
-        "p50": 84.1,
-        "p95": 228.7,
-        "mean": 109.3
+        "p50": 149.1,
+        "p95": 452.8,
+        "mean": 212.7
       }
     }
   },
@@ -189,8 +134,8 @@
     "n": 21,
     "exact_accuracy": 0.7143,
     "latency_ms": {
-      "p50": 176.9,
-      "p95": 210.5
+      "p50": 307.7,
+      "p95": 652.5
     },
     "details": [
       {

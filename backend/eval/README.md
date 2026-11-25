@@ -20,12 +20,10 @@ answers them.
 | `unanswerable`   | "What is the capital of Australia?"        |
 | aggregates       | "Average salary in Legal", "Which city has the fewest employees?" - checked against pandas |
 
-Three retrieval strategies are scored on the same questions:
+Two retrieval strategies are scored on the same questions:
 
-- **v1_original**: the algorithm this project started with: `ILIKE '%<whole question>%'` plus
-  unfiltered top-8 vector hits.
-- **vector_only**: Chroma cosine similarity, top 8.
-- **hybrid**: the current `app/services/retrieval.py`.
+- **vector_only**: Chroma cosine similarity, top 8. This is the typical RAG baseline.
+- **hybrid**: Intellidoc's `app/services/retrieval.py`.
 
 ## Tuning vs held-out
 
